@@ -1542,3 +1542,15 @@ My wish (the owner): after restarting the app, the songs that still need a match
 My wish (the owner): release it.
 
 - The version is now 1.1.3 (`pyproject.toml`, `ui/package.json` and both lock files), tagged `v1.1.3`, and published on GitHub as "THE Downloader 1.1.3": a SoundCloud link as the match in Other match, and the "didn't download" notice in the Library.
+
+### Dec 17, 2026: The app gets a Python of its own
+
+What happened (the owner): after reinstalling Python, opening the app only showed "Python venv launcher is sorry to say ... did not find executable at ...\Python313\pythonw.exe".
+
+**Why:** the app's own folder of Python packages (`.venv`) does not hold a full Python. It points at the Python installed on the computer, and that one was at `...\Programs\Python\Python313`. The reinstall removed it and put Python 3.15 somewhere else, so the pointer led nowhere. The message comes from Windows' small Python starter, before any of the app's own code runs, so the app could not explain or fix it itself.
+
+**Fix:** the app now runs on a Python 3.13 that uv keeps for itself (`...\AppData\Roaming\uv\python\...`), not on the one installed by hand. `pyproject.toml` says so (`[tool.uv] python-preference = "only-managed"`). Installing, reinstalling or removing your own Python no longer touches the app.
+
+- The folder was rebuilt with `uv sync`. Its place did not change, so the Start menu and desktop shortcuts work as before. Settings, the Library and downloads were not touched.
+- Other copies (the sister's) switch over by themselves at their next **Update and restart**: the update already runs `uv sync`, which rebuilds the folder on uv's own Python and downloads that Python if needed. Tried on a small test project first: an existing folder on the computer's Python was moved over to uv's Python and kept its place.
+- **Tested:** the app opens again from its shortcut target, and the startup check passes (ffmpeg, Deno, yt-dlp, Spotify logged in).

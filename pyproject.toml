@@ -25,3 +25,8 @@ thedownloader-app = "thedownloader.window:main"
 [build-system]
 requires = ["uv_build>=0.10.9,<0.11.0"]
 build-backend = "uv_build"
+
+[tool.uv]
+# The app runs on a Python that uv keeps for itself, never on one installed by hand:
+# reinstalling or removing your own Python would otherwise break the app (it did, Dec 2026).
+python-preference = "only-managed"
