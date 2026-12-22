@@ -1554,3 +1554,10 @@ What happened (the owner): after reinstalling Python, opening the app only showe
 - The folder was rebuilt with `uv sync`. Its place did not change, so the Start menu and desktop shortcuts work as before. Settings, the Library and downloads were not touched.
 - Other copies (the sister's) switch over by themselves at their next **Update and restart**: the update already runs `uv sync`, which rebuilds the folder on uv's own Python and downloads that Python if needed. Tried on a small test project first: an existing folder on the computer's Python was moved over to uv's Python and kept its place.
 - **Tested:** the app opens again from its shortcut target, and the startup check passes (ffmpeg, Deno, yt-dlp, Spotify logged in).
+
+### Dec 22, 2026: The project folder moved
+
+The project now lives in `C:\Dev\THE Downloader` (moved on Dec 21, 2026; before that `C:\Dev\Youtube-Spotify-Downloader`). Older entries in this log may still name the old place.
+
+- Checked after the move: the desktop and Start menu shortcuts, the app's Python folder and git all point at the new place. The app opens from the desktop shortcut, the startup check passes, looking for updates works, and a real YouTube download works.
+- Settings, the Library and the music are kept outside the project folder, so the move did not touch them. All 19 finished songs in the Library are where it says they are.
