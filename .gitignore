@@ -1,5 +1,6 @@
-# Python
+# Python (.python is the app's own copy of Python, see updater.py)
 .venv/
+.python/
 __pycache__/
 *.pyc
 dist/

@@ -116,7 +116,11 @@ try {
   Step 'Getting the new version from GitHub'
   Run 'git' @('pull', '--ff-only', 'origin', 'main')
   Step 'Updating the engine'
-  Run 'uv' @('sync')
+  # The app's Python lives inside the project folder. One installed by hand can be removed or
+  # reinstalled elsewhere, and then the app could not even start to say what is wrong.
+  $env:UV_PYTHON_INSTALL_DIR = Join-Path $Project '.python'
+  Run 'uv' @('python', 'install', '--no-bin', '--no-registry')
+  Run 'uv' @('sync', '--managed-python')
   Step 'Rebuilding the screens'
   Set-Location -LiteralPath (Join-Path $Project 'ui')
   Run 'npm' @('ci', '--no-audit', '--no-fund')

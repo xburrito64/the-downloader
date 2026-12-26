@@ -1561,3 +1561,19 @@ The project now lives in `C:\Dev\THE Downloader` (moved on Dec 21, 2026; before 
 
 - Checked after the move: the desktop and Start menu shortcuts, the app's Python folder and git all point at the new place. The app opens from the desktop shortcut, the startup check passes, looking for updates works, and a real YouTube download works.
 - Settings, the Library and the music are kept outside the project folder, so the move did not touch them. All 19 finished songs in the Library are where it says they are.
+
+### Dec 26, 2026: The app's Python lives in the project folder
+
+What happened (the owner): the same "Python venv launcher is sorry to say ..." message came back, now naming the Python that uv keeps (`...\AppData\Roaming\uv\python\...`).
+
+**Why the fix of Dec 17 did not hold:** that Python was never really there for Windows. The Claude desktop app is a packaged app, and Windows quietly sends what such an app (and everything it starts) writes under `AppData` to a private place: `AppData\Local\Packages\Claude_...\LocalCache`. Claude installed Python there and saw it; the owner's double-click did not. For the same reason "it opens" was no proof when Claude tried it on Dec 17 and Dec 22.
+
+**Fix:**
+- Python 3.13 now sits in `.python` inside the project folder (67 MB, not in git), and the app's `.venv` points at it. Folders outside `AppData` are the same for everyone.
+- **Update and restart** does the same for every copy: it installs Python into the project's `.python` and rebuilds `.venv` on it. The first update after this one still runs the old steps, so other copies switch at the update after that.
+- `python-preference = "only-managed"` is out of `pyproject.toml` again: with it, a plain `uv sync` would have moved the app back onto the hidden Python. A plain `uv sync` now leaves a working `.venv` alone.
+- After moving the project folder again, `.venv` must be rebuilt, because it names the folder.
+
+**Side effect found:** a window opened by Claude also uses a private copy of the Library. On Dec 17 the owner used such a window; it did not know the playlist "Rici" was already downloaded (Nov 27) and downloaded it again as "Rici 2". Those 19 entries are only in the private copy. Settings are not affected. For testing, Claude should not open the app on the real data but with a separate `LOCALAPPDATA`, and only the owner's own double-click proves that it opens.
+
+**Tested:** the running app loads nothing from `AppData`, neither Python nor its packages. The new update steps, run on a separate copy whose `.venv` was on uv's usual Python, moved it to its own `.python` and it starts.
