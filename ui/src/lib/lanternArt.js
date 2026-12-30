@@ -196,6 +196,34 @@ export const tub = () => once("tub", () => art(20, 26, (dot) => {
   dot.rect(18, 18, 1, 7, "#3d2216");
 }, 6));
 
+/** The chest between the roots, where the song lists are kept. Painted blue, with brass on it; open it glows. */
+export const chest = (open) => once(`chest ${open}`, () => art(30, 28, (dot) => {
+  const paint = ["#4a8fa3", "#2f6b83", "#1f4c68", "#15304c"];
+  const brass = ["#ffdf9a", "#e0ae5c", "#8f6430"];
+  const line = "#070a20";
+  const plank = (x, y) => (y % 4 === 3 ? paint[3] : x < 5 ? paint[0] : x < 21 ? paint[1] : paint[2]);
+  dot.rect(1, 15, 28, 13, line);
+  dot.rect(2, 16, 26, 11, plank);
+  if (open) {
+    dot.rect(3, 1, 24, 9, line);
+    dot.rect(2, 3, 26, 7, line);
+    dot.rect(4, 2, 22, 7, (x, y) => (y < 4 ? paint[2] : paint[3]));
+    dot.rect(3, 9, 24, 7, line);
+    dot.rect(4, 10, 22, 6, (x, y) => (dithered(x, y, (y - 8) / 7) ? "#fff3b0" : "#d99a3c"));
+    for (const x of [6, 13, 21]) { dot.rect(x, 12, 5, 4, "#fff8e0"); dot.rect(x + 1, 13, 3, 1, "#8fa3c8"); }   // the lists in it
+  } else {
+    dot.rect(3, 6, 24, 10, line);
+    dot.rect(1, 9, 28, 7, line);
+    dot.rect(4, 7, 22, 2, paint[0]);
+    dot.rect(2, 9, 26, 6, (x, y) => (y === 9 ? paint[0] : plank(x, y)));
+  }
+  const top = open ? 16 : 7;
+  for (const x of [5, 22]) dot.rect(x, top, 3, 27 - top, (at, y) => (at === x ? brass[0] : at === x + 1 ? brass[1] : brass[2]));
+  dot.rect(1, 15, 28, 2, (x, y) => (y === 15 ? brass[0] : brass[2]));
+  dot.rect(13, open ? 17 : 14, 4, 5, (x) => (x === 13 ? brass[0] : brass[1]));
+  dot.rect(14, open ? 18 : 16, 2, 2, line);
+}, 6));
+
 /** Liked Songs has no cover of its own that Spotify hands out. */
 const HEART = [".xxx...xxx.", "xxxxx.xxxxx", "xxxxxxxxxxx", "xxxxxxxxxxx", ".xxxxxxxxx.", "..xxxxxxx..", "...xxxxx...", "....xxx....", ".....x....."];
 export const heart = () => once("heart", () => art(24, 24, (dot) => {

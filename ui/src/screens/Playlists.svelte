@@ -8,6 +8,7 @@
   import fox from "../art/fox.png";
   import Lantern from "../lib/Lantern.svelte";
   import CloseUp from "../lib/CloseUp.svelte";
+  import Chest from "../lib/Chest.svelte";
   import * as draw from "../lib/lanternArt.js";
   import { api } from "../lib/api.js";
   import { day, plural } from "../lib/format.js";
@@ -24,6 +25,7 @@
   let lift = $state();
   let rope = $state();
   let bar = $state();
+  let chest = $state();
   let air = $state();
   let width = $state(0);
   let height = $state(0);
@@ -107,7 +109,7 @@
     const from = Math.round(side / 3);
     return { trunk, side, wide: pitch - 6, branches, spots, tall, ground: { from, to: from + trunk / 3, width: Math.ceil(W / 3) } };
   });
-  const deep = $derived(!words && down.length > 0);
+  const deep = $derived(!words && cards.length > 0);
 
   // ---- the basket climbs along, and the forest behind moves a little less than the tree
 
@@ -332,6 +334,21 @@
     return result;
   }
 
+  /** A playlist's song list was written: a firefly takes it from its lantern into the chest. */
+  async function saved(id, box) {
+    if (calm || !inView(centre(box))) return;
+    const lantern = stage.querySelector(`[data-id="${CSS.escape(id)}"] .hold, [data-id="${CSS.escape(id)}"] .swing`);
+    const seen = lantern && inView(centre(lantern));
+    if (seen) replay(lantern, "flare", 520);
+    const top = stage.getBoundingClientRect();
+    await fly(seen ? centre(lantern) : { x: top.left + width / 2, y: top.top + 60 }, centre(box), 900);   // else it comes down along the trunk
+    replay(box, "gulp", 260);
+  }
+  function saveAll() {
+    sky.scrollTo({ top: tree.tall - H * 0.25, behavior: calm ? "auto" : "smooth" });
+    chest.start();
+  }
+
   function open(id) {
     near = id;
   }
@@ -383,8 +400,11 @@
       </div>
       {#if deep}
         <section class="cellar" style:background-image="url({draw.earth()})" aria-label="Playlists that are not on this PC">
-          <h2>{hung.length ? `${down.length} more on Spotify` : `${plural(down.length, "playlist")} on Spotify`}</h2>
-          <p>Not on this PC. They hang in the tree once you get them.</p>
+          <Chest bind:this={chest} {saved} />
+          {#if down.length}
+            <h2>{hung.length ? `${down.length} more on Spotify` : `${plural(down.length, "playlist")} on Spotify`}</h2>
+            <p>Not on this PC. They hang in the tree once you get them.</p>
+          {/if}
           <div class="store">
             {#each down as card (card.id)}
               <Lantern {card} small onclick={() => open(card.id)} />
@@ -423,6 +443,7 @@
         {#if !words && !app.lists.looking && cards.length}
           {#if failed && !total && !coming && !app.lists.problem && !endsSoon}<button class="link" onclick={() => (app.screen = "library")}>See the Library</button>{/if}
           {#if wantsLogin}<button class="link" onclick={login}>Log in to Spotify</button>{:else}<button class="link" onclick={look}>Look again</button>{/if}
+          {#if app.lists.kept && !app.lists.kept.on && app.lists.logged_in}<button class="link" onclick={saveAll}>Save my playlists</button>{/if}
         {/if}
       </p>
     </div>

@@ -7,6 +7,7 @@
   import { api } from "./api.js";
   import { duration, plural } from "./format.js";
   import { app, attempt, login, notify } from "./state.svelte.js";
+  import { KINDS, packed } from "./songlist.js";
 
   let { id, card = null, get, risen, fly, onclose } = $props();
 
@@ -42,7 +43,7 @@
   const cold = $derived(add || !card?.up);
   const lit = $derived(cold ? 0 : one?.coming ? 0.42 + 0.58 * one.have / Math.max(1, one.have + one.coming) : one?.songs.length ? 0.42 : 1);
   const chosen = $derived(one ? [...one.songs.filter((song) => !off[song.id]), ...one.aside.filter((song) => back[song.id])] : []);
-  const from = $derived(card?.provider === "youtube" ? "YouTube" : "Spotify");
+  const from = $derived(card?.provider === "youtube" ? "YouTube" : card?.provider === "list" ? "Song list" : "Spotify");
   const nice = (date) => new Date(date + "T12:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric", ...(date.slice(0, 4) === String(new Date().getFullYear()) ? {} : { year: "numeric" }) });
 
   async function take() {
@@ -74,6 +75,21 @@
     problem = "";
     try {
       const card = await api.playlistsAdd(link.trim());
+      risen(card.id);
+    } catch (error) {
+      problem = error.message;
+    }
+    busy = false;
+  }
+  async function loadFile(event) {
+    const file = event.currentTarget.files[0];
+    event.currentTarget.value = "";
+    if (!file || busy) return;
+    busy = true;
+    problem = "";
+    try {
+      const card = await api.listLoad(await packed(file));
+      if (card.already) notify(`${card.title} hangs in your tree already.`);
       risen(card.id);
     } catch (error) {
       problem = error.message;
@@ -123,6 +139,8 @@
         bind:value={link} onkeydown={(event) => event.key === "Enter" && moveIn()}>
       {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
       <div class="act"><button class="big" disabled={busy || !link.trim()} onclick={moveIn}>{busy ? "Reading" : "Move it in"}</button></div>
+      <p class="meta or">Or bring a playlist as a song list. Those from the chest work, and lists of other apps too.</p>
+      <label class="key file" class:busy>Open a song list<input type="file" accept={KINDS} disabled={busy} onchange={loadFile}></label>
     {:else if card}
       <h2>{card.title}</h2>
       <p class="meta">{from}{one?.locked || !one && card.liked && !card.total ? "" : ", "}{one?.locked || !one && card.liked && !card.total ? "" : cold ? (card.total ? `${plural(card.total, "song")}, not on this PC yet` : "empty") : one ? `${plural(one.have, "song")} here` : ""}</p>
@@ -222,6 +240,10 @@
   .act { margin-top: 14px; flex: none; padding-bottom: 8px; }
   .act .big { min-width: 210px; padding: 10px 20px 12px; font-size: 26px; }
   .well { margin-top: 12px; flex: none; }
+  .or { margin-top: 18px; }
+  .file { margin-top: 10px; justify-self: start; align-self: flex-start; cursor: pointer; position: relative; }
+  .file input { position: absolute; inset: 0; opacity: 0; width: 100%; cursor: pointer; }
+  .file:focus-within { outline: 3px solid var(--sky); outline-offset: 2px; }
   .problem { margin-top: 12px; }
   .more { font-size: 13px; margin-top: 12px; display: grid; gap: 4px; justify-items: start; flex: none; }
   .link { border: 0; background: none; cursor: pointer; padding: 1px 4px; font-weight: 700; font-size: 13px; color: var(--sky); border-radius: 5px; }

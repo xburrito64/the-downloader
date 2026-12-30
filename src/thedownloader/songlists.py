@@ -43,10 +43,17 @@ _NAMES = {
 _SPOTIFY_ID = re.compile(r"(?:^|[:/])([A-Za-z0-9]{22})(?:$|\?)")
 _ISRC = re.compile(r"^[A-Z]{2}[A-Z0-9]{8,12}$")
 _DASH = re.compile(r"\s+[-\u2013\u2014]\s+|\t+")
+_SUMS = ("=", "+", "-", "@", "\t", "\r")  # how a cell begins that Excel would work out
 _NUMBERED = re.compile(r"^\s*\d{1,4}\s*[.)]\s+")
 
 
 # ---- writing -------------------------------------------------------------------
+
+def _inert(cell) -> str:
+    """A song called "=1+1" must not be a sum when the list is opened in Excel. The mark is taken away when it is read."""
+    text = str(cell)
+    return f"'{text}" if text[:1] in _SUMS else text
+
 
 def write(path: Path, title: str, list_id: str, songs: list[dict]) -> bool:
     """Write a playlist's list. songs: [{"item": all about the song, "added": when it came in}]. False when the file
@@ -59,7 +66,7 @@ def write(path: Path, title: str, list_id: str, songs: list[dict]) -> bool:
     for song in songs:
         item = song["item"]
         seconds, own = item["duration_seconds"], item["source_id"].startswith(OWN)
-        table.writerow((item["title"], item["artist"], item["album"], f"{seconds // 60}:{seconds % 60:02d}" if seconds else "",
+        table.writerow(_inert(cell) for cell in (item["title"], item["artist"], item["album"], f"{seconds // 60}:{seconds % 60:02d}" if seconds else "",
                         song.get("added", ""), item["isrc"], "" if own else item["source_id"], item["track_number"] or "",
                         item["year"], item["cover_url"], title, list_id))
     data = page.getvalue().encode("utf-8-sig")  # with the mark that tells Excel how it is written
@@ -130,7 +137,8 @@ def _table(text: str) -> tuple[list[dict[str, str]], bool] | None:
         columns = _columns(header)
         if "title" in columns and len(columns) > 1:
             rows = [row for row in csv.reader(io.StringIO(text.lstrip()), delimiter=sign) if any(cell.strip() for cell in row)][1:]
-            tidy = [{what: row[place].strip() if place < len(row) else "" for what, place in columns.items()} for row in rows]
+            told = lambda cell: cell[1:] if cell[:1] == "'" and cell[1:2] in _SUMS else cell
+            tidy = [{what: told(row[place].strip()) if place < len(row) else "" for what, place in columns.items()} for row in rows]
             return tidy, "length" in columns and "ms" in _plain(header[columns["length"]])
     return None
 

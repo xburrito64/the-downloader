@@ -1,7 +1,7 @@
 <script>
   import { api, windowApi } from "../lib/api.js";
   import { day } from "../lib/format.js";
-  import { app, attempt, checkForUpdate, notify, refreshStatus, saveSettings } from "../lib/state.svelte.js";
+  import { app, attempt, checkForUpdate, loadLists, notify, refreshStatus, saveSettings } from "../lib/state.svelte.js";
 
   const loginChoices = [["", "Off"], ["firefox", "Firefox"], ["chrome", "Chrome"], ["edge", "Edge"], ["opera", "Opera"],
     ["opera_gx", "Opera GX"], ["brave", "Brave"], ["file", "Cookies file"]];
@@ -87,6 +87,13 @@
   // Either/or choices are saved the moment they are pressed.
   async function set(key, value) {
     await attempt(() => saveSettings({ [key]: value }));
+  }
+
+  async function keepLists(on) {
+    if (on === app.settings.keep_song_lists) return;
+    if (!on) await set("keep_song_lists", false);
+    else if (await attempt(api.listsKeep)) app.settings.keep_song_lists = true;
+    loadLists();
   }
 
   async function browse() {
@@ -231,6 +238,16 @@
           <button class="key" onclick={login} disabled={loginWaiting || !draft.spotify_client_id.trim()}>{loginWaiting ? "Waiting for the browser" : "Log in to Spotify"}</button>
           {#if spotify && !spotify.ok}<span class="hint">{spotify.fix}</span>{/if}
         {/if}
+      </div>
+      <div class="field">
+        <span>Song lists of all my playlists</span>
+        <span class="line wrap">
+          <span class="seg" role="group" aria-label="Song lists of all my playlists">
+            <button aria-pressed={app.settings.keep_song_lists} onclick={() => keepLists(true)}>Kept on this PC</button>
+            <button aria-pressed={!app.settings.keep_song_lists} onclick={() => keepLists(false)}>Off</button>
+          </span>
+          <span class="hint">One small file for each playlist, brought up to date by itself. If Spotify ever shuts the app out, you still have them. The chest under the tree keeps them.</span>
+        </span>
       </div>
     </section>
 

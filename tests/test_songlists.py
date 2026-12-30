@@ -1,13 +1,18 @@
 """Song lists: writing them, reading those of others, and getting songs without Spotify."""
 import base64
+import csv
 import os
+import tempfile
 import unittest
+from dataclasses import asdict
+from pathlib import Path
+from unittest import mock
 
 from tests.test_collection import FFMPEG, Songs
 from tests.test_playlists import Living as _Living
-from thedownloader import songlists
+from thedownloader import songlists, tagging
 from thedownloader.matching import Candidate, Matcher
-from thedownloader.providers.base import ProviderError
+from thedownloader.providers.base import Item, ProviderError
 
 GONE = "The Spotify login is no longer valid. Please log in again."
 
@@ -41,6 +46,22 @@ class Reading(unittest.TestCase):
         found, sure = read("#EXTM3U\n#EXTINF:244,Natalie Imbruglia - Torn\nC:\\Music\\torn.mp3\n", "x.m3u")
         self.assertEqual((names(found), sure), ([("Natalie Imbruglia", "Torn", 244)], True))
         self.assertEqual(names(read("C:\\Music\\Natalie Imbruglia - Torn.mp3\n", "x.m3u")[0]), [("Natalie Imbruglia", "Torn", 0)])
+
+    def test_a_title_is_never_a_formula(self):
+        titles = ["=1+1", "+44", "-", "@home", "'Til I Collapse", "=HYPERLINK(\"x\")"]
+        with tempfile.TemporaryDirectory() as folder:
+            file = Path(folder) / "x.csv"
+            songlists.write(file, "=List", "id", [{"item": asdict(Item("spotify", f"{n:022d}", "", title, "@me"))} for n, title in enumerate(titles)])
+            for cell in (cell for row in csv.reader(file.read_text("utf-8-sig").splitlines()) for cell in row):
+                self.assertNotIn(cell[:1], ("=", "+", "-", "@"))
+            found = songlists.read("x.csv", file.read_bytes())[0]
+        self.assertEqual(([item.title for item in found.items], found.items[0].artist, found.title), (titles, "@me", "=List"))
+
+    def test_covers_only_come_from_picture_servers(self):
+        for wrong in ("http://i.scdn.co/a", "https://127.0.0.1/a", "https://evil.example/a", "https://i.scdn.co.evil.example/a",
+                      "https://sites.googleusercontent.com/a", "file:///c:/a"):
+            with mock.patch("requests.get", side_effect=AssertionError("asked")):
+                self.assertIsNone(tagging.fetch_cover(wrong))
 
     def test_what_is_no_list(self):
         for wrong in (b"", b"\n\n", b"PK\x03\x04\x00\x00\x00", Songs.made if FFMPEG and Songs.made else b"\0\0"):
@@ -173,7 +194,6 @@ class Known(Matcher):
 
 class Finding(unittest.TestCase):
     def test_a_song_that_is_only_names_gets_the_rest(self):
-        from thedownloader.providers.base import Item
         from thedownloader.providers.spotify import _complete
         item = Item("spotify", "song:x", "", "Torn", "Natalie Imbruglia")
         found = Known().candidates(item)[0]
@@ -184,7 +204,6 @@ class Finding(unittest.TestCase):
 
     def test_a_title_alone_is_never_trusted(self):
         from thedownloader.matching import MIN_SCORE
-        from thedownloader.providers.base import Item
         self.assertLess(Known().candidates(Item("spotify", "song:x", "", "Torn"))[0].score, MIN_SCORE)
 
 

@@ -63,6 +63,10 @@ export const api = {
   playlistPhone: (id) => call("GET", `/api/playlists/phone?id=${encodeURIComponent(id)}`),
   playlistToPhone: (id, phone) => call("POST", "/api/playlists/phone", { id, phone }),
   playlistsAdd: (link) => call("POST", "/api/playlists/add", { link }),
+  listsKeep: () => call("POST", "/api/song-lists/keep"),
+  listsShow: () => call("POST", "/api/song-lists/show"),
+  listRead: (list) => call("POST", "/api/song-lists/read", list),
+  listLoad: (list) => call("POST", "/api/song-lists/load", list),
   engine: () => call("GET", "/api/engine"),
   engineAction: (action) => call("POST", `/api/engine/${action}`),
   updateCheck: () => call("GET", "/api/update"),
@@ -87,7 +91,7 @@ export function openEvents(handlers) {
     if (opened) handlers.reconnected?.();
     opened = true;
   };
-  for (const type of ["job", "progress", "spotify", "notice", "pace", "engine", "library", "phone", "playlists"]) {
+  for (const type of ["job", "progress", "spotify", "notice", "pace", "engine", "library", "phone", "playlists", "kept"]) {
     source.addEventListener(type, (event) => handlers[type]?.(JSON.parse(event.data)));
   }
   return source;

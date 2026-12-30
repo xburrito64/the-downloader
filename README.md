@@ -11,6 +11,8 @@ A small Windows app that downloads music and videos from **YouTube** and songs f
 - **It waits instead of failing.** When YouTube slows you down or the internet is gone, the queue keeps everything and carries on by itself.
 - **It repairs itself.** When YouTube changes something, the app gets a newer yt-dlp on its own, tests it first, and goes back if it is bad.
 - **Your own Spotify playlists are there by themselves,** as lanterns in a big tree. Each says how many songs are new, and one click gets only those. Liked Songs too.
+- **It works without Spotify too:** type a song on Home and pick it, or open a song list (`.csv`, `.txt`, `.m3u`) from another app.
+- **Your playlists can be kept as song lists,** one small file each, brought up to date by themselves. If Spotify ever shuts the app out, you still have them.
 - **Playlists get their own folder,** for example `Spotify\Jammies\`. A song that is in two playlists is copied into both, not downloaded twice.
 - **It knows your music folder.** Move songs wherever you keep your music, by hand or with **Put away**: choose that folder in Settings, and nothing in it is downloaded again.
 - **To the phone.** When Windows shows your Android phone in the Explorer, the app sends it the songs it does not have yet, without a cable. It never changes or deletes anything there.

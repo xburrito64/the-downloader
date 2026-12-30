@@ -19,7 +19,7 @@ from . import paths
 
 SIZE = 256        # pixels, square. Cards are 140 wide; this stays sharp on a high-DPI screen.
 WIDE = (384, 216)  # the 16:9 shape used for videos
-_ALLOWED_DOMAINS = ("scdn.co", "spotifycdn.com", "ytimg.com", "ggpht.com", "googleusercontent.com", "sndcdn.com")
+_ALLOWED_DOMAINS = ("scdn.co", "spotifycdn.com", "ytimg.com", "ggpht.com", "lh3.googleusercontent.com", "yt3.googleusercontent.com", "sndcdn.com")
 _MAX_DOWNLOAD_BYTES = 5_000_000
 _MAX_FILES = 4000
 _slots = threading.Semaphore(2)  # at most two covers are fetched and shrunk at a time
@@ -74,6 +74,12 @@ def _fetch(url: str) -> bytes | None:
     except requests.RequestException:
         return None
     return data if 0 < len(data) <= _MAX_DOWNLOAD_BYTES else None
+
+
+def picture(url: str) -> bytes | None:
+    """A cover in full size, for the file of a song. None when there is none, or when it is no picture."""
+    data = _fetch(url) if allowed(url) else None
+    return data if data and _kind(data) in ("jpeg_pipe", "png_pipe") else None
 
 
 def thumbnail(url: str, ffmpeg_path: str | None, wide: bool = False) -> Path | None:

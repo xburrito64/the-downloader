@@ -3,6 +3,7 @@
 import base64
 from pathlib import Path
 
+from . import covers
 from .providers.base import Item
 
 
@@ -15,17 +16,8 @@ class TaggingError(Exception):
 
 def fetch_cover(url: str) -> bytes | None:
     """Download cover art. A missing cover is not an error; the file is tagged without it."""
-    if not url:
-        return None
-    import requests
-
-    try:
-        response = requests.get(url, timeout=20)
-        response.raise_for_status()
-    except requests.RequestException:
-        return None
-    # Guard against something that is clearly not a normal cover image.
-    return response.content if 0 < len(response.content) <= 10 * 1024 * 1024 else None
+    # The address may come from a song list somebody else wrote: only the known picture servers are asked.
+    return covers.picture(url) if url else None
 
 
 def _mime(image: bytes) -> str:

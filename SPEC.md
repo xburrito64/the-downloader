@@ -98,8 +98,8 @@ These apply to every milestone.
 
 ## 6. Screens
 
-1. **Home / Download**: big link box, detected-type chip, preview card(s), format and quality picker, Download button.
-2. **Playlists** (added Dec 30, 2026): my own playlists as lanterns in a big tree, what is new in each, and getting only that.
+1. **Home / Download**: big link box that also searches for a song by name, a button for song lists, detected-type chip, preview card(s), format and quality picker, Download button.
+2. **Playlists** (added Dec 30, 2026): my own playlists as lanterns in a big tree, what is new in each, and getting only that. Below the roots, a chest keeps them as song lists.
 3. **Queue**: active and waiting items with cover, progress bar, speed, and pause/cancel/retry buttons.
 4. **Library / History**: grid or list of finished downloads with cover art, search, and an "open folder" button.
 5. **Settings**: output folder, naming template, default format and quality, parallel downloads, Spotify login, ffmpeg and Deno check, yt-dlp version.
@@ -1750,3 +1750,32 @@ Wanted by the owner after the first try: open a playlist, click **Put on my phon
 **Tested:** 148 checks, two of them new. Clicked through with a pretend phone: a new folder, only the missing songs, two playlists at once, stopping, a phone that goes quiet and wakes up, not connected, an old month, and songs from the download folder. With the real phone only by looking: it finds the two playlists that are there complete, and the others as new.
 
 **First real use:** the owner tried it with the real phone, it works well. With that, the lantern tree is in the app.
+
+### Dec 31, 2026: Working without Spotify (song lists and a search)
+
+**Why now.** From January 7, 2027 Spotify's rules for small apps get stricter. Downloading itself never needed Spotify, only knowing which songs are meant. So the playlists are saved while they can still be read, and there are two new ways to name a song. All three rest on one new thing: a song that does not come from Spotify.
+
+**What was built**
+
+- **The chest between the roots** of the lantern tree keeps every playlist as a song list. One click saves all; a firefly takes each list from its lantern into the chest. It is started by hand once. From then on the lists are brought up to date whenever the app looks for new songs. Settings can turn it off.
+- **Open a song list** on Home, by button, by dropping a file on the page, or by pasting several lines. Or from the "Room for one more" lantern, which hangs it in the tree straight away. Lists of other tools are read too: tables (`.csv`, `.tsv`), `.m3u`, and plain lines "Artist - Title".
+- **Search on Home:** the same field takes a link or a song. Results start unpicked, because most of them are not meant.
+
+**Decisions**
+
+- **One file for each playlist,** in the folder "Song lists" in the music folder (the download folder when none is set). It is a table that Excel and other tools can open, not a format of its own.
+- **A list is never replaced by an empty one,** and nothing is ever deleted there. If Spotify stops answering halfway, what was saved stays, the chest says how far it got, and "Go on" continues.
+- **Saved lists carry Spotify's IDs,** so a song from one is recognised as the song that is already here. Songs from elsewhere get an ID from artist and title.
+- **A song without an artist is never matched by itself.** There is too little to be sure; it waits for a choice in the Library.
+- **"Title - Artist" or "Artist - Title"** is not guessed. Up to three songs of the list are looked up both ways round.
+- **A picked search result is that recording.** It is not matched again.
+- **YouTube playlists are not saved as lists.** Their link keeps working without a login.
+
+**Found and fixed on the way**
+
+- Artists with a comma in the name ("Tyler, The Creator", "Earth, Wind & Fire") were cut at the comma and often not found. This also helps ordinary Spotify songs.
+- A song list may come from somebody else. Titles that a spreadsheet would run as a formula are made harmless when written, and covers are only fetched from the known picture servers, without following them elsewhere.
+
+**What was tested.** 162 checks. A pretend Spotify with 142 playlists and 16,707 songs, including one that stops answering halfway. Three real songs from a plain list and from the search, downloaded without any Spotify login: right recording, album and cover. At rest the page is as light as before.
+
+**Not done yet.** Saving the real playlists is the owner's click, so it has only run against the pretend Spotify.

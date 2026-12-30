@@ -21,7 +21,7 @@ export const app = $state({
   sending: { state: "", phone: "", sent: 0, total: 0, title: "", late: 0, problem: "", stayed: [], renamed: [], kept: [], folders: {} },
   phoneFor: {},        // playlists that were put on the phone since the app opened, by ID: { phone, to }
   // My playlists, as the lantern tree shows them, and how the last look for new songs went.
-  lists: { lists: [], loaded: false, looking: false, problem: "", logged_in: true, may_liked: true, login_ends: 0 },
+  lists: { lists: [], loaded: false, looking: false, problem: "", logged_in: true, may_liked: true, login_ends: 0, kept: null },
   matchFor: null,      // the Spotify download whose "Pick another match" window is open
   update: null,        // what the last look at GitHub found: { behind, changes, can_update, reason, ... }
   updateChecking: false,
@@ -254,6 +254,7 @@ export async function start() {
         app.lists.looking = event.looking;
       } else loadLists();
     },
+    kept: (event) => (app.lists.kept = event),   // the song lists that are being written
     library: () => (touchLists(), app.historyVersion++),   // songs were found, moved or put away
     progress: (event) => (progress[event.id] = event),
     notice: (event) => notify(event.text, event.kind || "info"),   // something the engine wants said, such as a paused queue

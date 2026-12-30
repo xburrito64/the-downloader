@@ -18,7 +18,7 @@
     const round = to && app.sending.state === "sending" && app.sending.phone === to.phone ? app.sending.folders?.[to.to] : null;
     return round && round[0] < round[1] ? round : null;
   });
-  const many = $derived(sent ? `${sent[0]} of ${sent[1]} sent` : add ? "From YouTube" : cold || !card.read ? plural(card.total, "song") : plural(card.have, "song"));
+  const many = $derived(sent ? `${sent[0]} of ${sent[1]} sent` : add ? "From a link or a list" : cold || !card.read ? plural(card.total, "song") : plural(card.have, "song"));
 
   // The lanterns light up one after the other when the page opens.
   let burning = $state(false);
@@ -41,7 +41,7 @@
 </script>
 
 {#if small}
-  <button class="small" title={card.title} {onclick}>
+  <button class="small" data-id={card.id} title={card.title} {onclick}>
     <span class="hold"><img class="art" src={lantern(true)} alt="" draggable="false">
       <span class="pic">{#if card.liked}<img src={heart()} alt="" draggable="false">{:else}<Cover url={card.cover_url} label={card.title} />{/if}</span></span>
     <span class="words"><b>{card.title}</b><small>{card.total ? plural(card.total, "song") : card.liked ? "Needs a new login" : "Empty"}</small></span>
