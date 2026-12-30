@@ -1,9 +1,12 @@
 """My playlists: which ones there are, what is new in each, and getting only that.
 
 The list comes from Spotify (my own playlists and Liked Songs) and from YouTube playlists that were added
-by their link. It is looked at when the app opens and on request, never more. Reading costs Spotify little:
+by their link or from a song list. It is looked at when the app opens and on request, never more. Reading costs Spotify little:
 the list says which playlists changed since the last time, and only those are read again. Playlists that
 are not on this PC are listed by name only, and read when they are opened.
+
+When asked to once, a song list of every playlist is kept as a file (songlists.py), and brought up to date
+with every look. Then all of them are read, also those that are not on this PC.
 
 Two rules: nothing is ever deleted here, and nothing is downloaded without being asked for.
 """
@@ -13,8 +16,9 @@ import os
 import threading
 import time
 from dataclasses import asdict
+from pathlib import Path
 
-from . import spotify_auth
+from . import naming, songlists, spotify_auth
 from .collection import Song, _key, is_folder_of
 from .providers.base import Item, ProviderError, Resolved
 from .providers.spotify import LIKED
@@ -23,6 +27,7 @@ from .putaway import without_month
 LOOK_AGAIN_AFTER = 30 * 60  # seconds: opening the app again soon after does not look again
 _START_DELAY = 4.0  # the window opens first
 _PAUSE = 0.12  # between two playlists, to be easy on Spotify
+_CALM = 0.4  # the same while all of them are read
 
 
 class NoSuchList(Exception):
@@ -37,7 +42,9 @@ class Playlists:
         self._closing = threading.Event()
         self._looker: threading.Thread | None = None
         self.problem = ""  # why the last look did not work, written for the user
-        self.start_delay, self.pause = _START_DELAY, _PAUSE
+        self.start_delay, self.pause, self.calm = _START_DELAY, _PAUSE, _CALM
+        # How keeping the song lists goes. busy: at it now, "done" of "total" playlists. missed: could not be read.
+        self.keeping = {"busy": False, "done": 0, "total": 0, "songs": 0, "missed": 0, "problem": "", "last": ""}
 
     # ---- looking -----------------------------------------------------------
 
@@ -53,7 +60,7 @@ class Playlists:
 
     @property
     def looking(self) -> bool:
-        return self._looker is not None and self._looker.is_alive()
+        return self._looker is not None and self._looker.is_alive() and not self.keeping["busy"]
 
     def _ready(self) -> bool:
         return bool(spotify_auth.is_logged_in() or any(row["provider"] == "youtube" for row in self._store.lists()))
@@ -61,7 +68,7 @@ class Playlists:
     def look(self, delay: float = 0.0) -> bool:
         """Look for new songs in the background. False when it is doing that already."""
         with self._lock:
-            if self.looking or self._closing.is_set():
+            if (self._looker is not None and self._looker.is_alive()) or self._closing.is_set():
                 return False
             self._looker = threading.Thread(target=self._look, args=(delay,), name="playlists", daemon=True)
             self._looker.start()
@@ -80,7 +87,7 @@ class Playlists:
                 self._tell(looking=True)
             on_tree, failed = self._on_tree(), 0
             for row in self._store.lists():
-                if not on_tree(row) or (row["read_as"] == row["snapshot"] and row["provider"] == "spotify"):
+                if not on_tree(row) or (row["read_as"] == row["snapshot"] and row["provider"] == "spotify") or row["provider"] == "list":
                     continue
                 if self._closing.wait(self.pause):
                     return
@@ -96,9 +103,86 @@ class Playlists:
         except ProviderError as exc:
             self.problem = str(exc)
         finally:
+            if self._state.settings.keep_song_lists and not self._closing.is_set():
+                self.keeping = {**self.keeping, "busy": True}
+                self._tell(looking=False)
+                try:
+                    self._keep()
+                finally:
+                    self.keeping = {**self.keeping, "busy": False, "last": ""}
+                    self._tell_keeping()
             if not self._closing.is_set():
                 self._looker = None  # from here on it is over, also for whoever asks because of this event
                 self._tell(looking=False)
+
+    # ---- song lists --------------------------------------------------------
+
+    @property
+    def lists_folder(self) -> Path:
+        """Where the song lists are: with the music, which is where things stay. Else with the downloads."""
+        music = self._state.collection.music
+        return Path(music if music and music.is_dir() else self._state.settings.output_dir) / songlists.FOLDER
+
+    def keep(self) -> None:
+        """Keep a song list of every playlist from now on, and begin at once."""
+        self.look()  # when it is looking right now, the lists are written at the end of that
+
+    def kept(self) -> dict:
+        try:
+            files = sum(entry.name.endswith(".csv") for entry in os.scandir(self.lists_folder))
+        except OSError:
+            files = 0
+        return {**self.keeping, "on": self._state.settings.keep_song_lists, "files": files, "folder": str(self.lists_folder)}
+
+    def _tell_keeping(self) -> None:
+        self._state.hub.publish({"type": "kept", **self.kept()})
+
+    def _keep(self) -> None:
+        """Read what is not known yet or changed, and write each playlist's list. When Spotify does not answer (any
+        more), what is known is written all the same."""
+        rows = [row for row in self._store.lists() if row["provider"] == "spotify" and row["total"]]
+        named: dict[str, int] = {}
+        self.keeping = {"busy": True, "done": 0, "total": len(rows), "songs": 0, "missed": 0, "problem": self.problem, "last": ""}
+        self._tell_keeping()
+        failed = 0
+        for row in sorted(rows, key=lambda row: row["source_id"]):  # so that of two with one name each keeps its file
+            name = naming.safe_name(row["title"])
+            named[name.casefold()] = number = named.get(name.casefold(), 0) + 1
+            file = self.lists_folder / f"{name}{f' ({number})' if number > 1 else ''}.csv"
+            if (not row["read_at"] or row["read_as"] != row["snapshot"]) and not self.keeping["problem"]:
+                if self._closing.wait(self.calm if self.pause else 0):
+                    return
+                try:
+                    self._read(row)
+                    failed = 0
+                except ProviderError as exc:
+                    failed += 1
+                    if failed > 1:
+                        self.keeping["problem"] = str(exc)  # no internet, or Spotify asks for a break: the next look goes on
+                row = self._store.list_of(row["provider"], row["source_id"])
+            try:
+                if row["items"]:
+                    songlists.write(file, row["title"], row["source_id"], row["items"])
+            except OSError as exc:
+                self.keeping |= {"problem": f"The lists could not be written ({exc.strerror or exc})."}
+                return
+            self.keeping = {**self.keeping, "done": self.keeping["done"] + 1, "songs": self.keeping["songs"] + len(row["items"]),
+                            "missed": self.keeping["missed"] + (not row["items"]), "last": f"spotify:{row['source_id']}"}
+            self._tell_keeping()
+
+    def load(self, resolved: Resolved, unwanted: list[str] | None = None) -> dict:
+        """A song list moves into the tree. One of a playlist that is there already changes nothing."""
+        there = self._store.list_of("spotify", resolved.source_id)
+        if there and there["place"] >= 0 and there["read_at"]:
+            self._store.set_list("spotify", resolved.source_id, shown=1)
+            return {**self.card(self._row(f"spotify:{resolved.source_id}")), "already": True}
+        self._store.add_list("list", resolved.source_id, resolved.title, resolved.cover_url, len(resolved.items), "audio")
+        self._store.save_list_songs("list", resolved.source_id, "", _packed(resolved), resolved.left_out, [], len(resolved.items))
+        if unwanted is not None:
+            self._store.set_list("list", resolved.source_id, skipped=json.dumps(sorted(unwanted)))
+        return self.card(self._row(f"list:{resolved.source_id}"))
+
+    # ---- reading -----------------------------------------------------------
 
     def _tell(self, **more) -> None:
         self._state.hub.publish({"type": "playlists", **more})
@@ -185,8 +269,10 @@ class Playlists:
 
     def overview(self) -> dict:
         self._state.collection.refresh()
-        on_tree = self._on_tree()
-        return {"lists": [self.card(row, on_tree(row)) for row in self._store.lists()], "looking": self.looking,
+        on_tree, rows = self._on_tree(), self._store.lists()
+        live = {row["source_id"] for row in rows if row["provider"] == "spotify"}
+        rows = [row for row in rows if row["provider"] != "list" or row["source_id"] not in live]  # Spotify has it again
+        return {"lists": [self.card(row, on_tree(row)) for row in rows], "kept": self.kept(), "looking": self.looking,
                 "looked_at": self._store.lists_seen_at(), "problem": self.problem, "logged_in": spotify_auth.is_logged_in(),
                 "may_liked": spotify_auth.may("user-library-read"), "login_ends": spotify_auth.ends_at()}
 
@@ -202,14 +288,19 @@ class Playlists:
         row = self._row(list_id)
         locked = row["source_id"] == LIKED and not spotify_auth.may("user-library-read")
         if not locked and (not row["read_at"] or (row["provider"] == "spotify" and row["read_as"] != row["snapshot"])):
-            self._read(row)
+            try:
+                self._read(row)
+            except ProviderError:
+                if not row["read_at"]:
+                    raise
+                # Spotify does not answer. What was read last time is good enough to look at and to download.
             row = self._row(list_id)
         self._state.collection.refresh()
         resolved, groups = self._sorted(row)
         added = {song["item"]["source_id"]: song.get("added", "") for song in row["items"]}
         latest = lambda items: sorted(items, key=lambda item: added.get(item.source_id, ""), reverse=True)
         view = lambda item: {"id": item.source_id, "title": item.title, "artist": item.artist, "seconds": item.duration_seconds}
-        here = lambda song: bool(self._state.queue.where(Item(row["provider"], song["id"], "", song["title"], song["artist"]), row["mode"]))
+        here = lambda song: bool(self._state.queue.where(Item("youtube" if row["provider"] == "youtube" else "spotify", song["id"], "", song["title"], song["artist"]), row["mode"]))
         dates = [added[item.source_id] for item in groups["new"] if added.get(item.source_id)]
         up = self._on_tree()(row)
         return {**self.card(row, up), **{name: len(groups[name]) for name in ("have", "coming", "failed")}, "new": len(groups["new"]),

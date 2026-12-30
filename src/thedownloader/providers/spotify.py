@@ -287,6 +287,14 @@ class SpotifyProvider:
         except Exception as exc:
             raise ProviderError(_search_problem(exc)) from exc
 
+    def search(self, words: str) -> Resolved:
+        """Songs for some words typed on Home. Nothing of this comes from Spotify."""
+        try:
+            found = self._matcher.songs(words)
+        except Exception as exc:
+            raise ProviderError(_search_problem(exc)) from exc
+        return Resolved("search", words, found)
+
     def download(
         self,
         item: Item,
@@ -303,6 +311,7 @@ class SpotifyProvider:
             # The best few that are trusted. If YouTube blocks one (age-restricted, removed,
             # not in this country), the same song is often there again as another recording.
             choices = [c.video_id for c in found if c.score >= MIN_SCORE][:_FALLBACKS]
+            _complete(item, found[0])
 
         path = None
         for number, video_id in enumerate(choices):
@@ -327,6 +336,13 @@ class SpotifyProvider:
             # The audio is fine; a tagging problem should not throw the download away.
             raise ProviderError(f"Downloaded, but tagging failed: {exc}") from exc
         return path
+
+
+def _complete(item: Item, found: Candidate) -> None:
+    """A song from a plain list is only names. Its album, length and picture come from the recording."""
+    item.album = item.album or found.album
+    item.duration_seconds = item.duration_seconds or found.duration_seconds
+    item.cover_url = item.cover_url or found.art
 
 
 def _search_problem(exc: Exception) -> str:

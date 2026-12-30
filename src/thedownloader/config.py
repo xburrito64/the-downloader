@@ -43,6 +43,8 @@ class Settings:
     deno_path: str = ""
 
     spotify_client_id: str = ""
+    # Keep a song list of every playlist, and bring it up to date whenever the app looks for new songs (songlists.py)
+    keep_song_lists: bool = False
 
     # Optional YouTube login for videos YouTube only gives to signed-in accounts (age-restricted ones).
     # "" = off, a browser to borrow the login from ("firefox", "chrome", "edge", "brave", "opera", "opera_gx"),
@@ -54,7 +56,7 @@ class Settings:
     reduce_motion: bool = False
 
     def output_path(self, provider: str) -> Path:
-        sub = self.spotify_subdir if provider == "spotify" else self.youtube_subdir
+        sub = self.youtube_subdir if provider == "youtube" else self.spotify_subdir  # songs from lists live with Spotify's
         return Path(self.output_dir) / sub
 
 

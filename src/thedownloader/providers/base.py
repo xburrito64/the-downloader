@@ -14,7 +14,9 @@ from typing import Protocol
 class Item:
     """One downloadable thing: a single video or a single track."""
 
-    provider: str  # "youtube" or "spotify"
+    # "youtube": this very video. "spotify": a song known by its names, for which a recording is looked for. It
+    # may also come from a song list or a search; then its ID begins with "song:" (songlists.py).
+    provider: str
     source_id: str  # YouTube video ID or Spotify track ID; used to skip duplicates
     url: str
     title: str
@@ -33,7 +35,7 @@ class Item:
 class Resolved:
     """What a pasted link turned out to be, for the preview."""
 
-    kind: str  # "video", "track", "album" or "playlist"
+    kind: str  # "video", "track", "album", "playlist" or "search"
     title: str
     items: list[Item] = field(default_factory=list)
     cover_url: str = ""

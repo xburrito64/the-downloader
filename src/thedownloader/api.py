@@ -9,6 +9,7 @@ half a second more startup for the same handful of routes.
 """
 
 import asyncio
+import base64
 import hmac
 import json
 import os
@@ -28,7 +29,7 @@ from starlette.responses import FileResponse, JSONResponse, Response, StreamingR
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
-from . import APP_NAME, config, covers, naming, spotify_auth, startup, updater
+from . import APP_NAME, config, covers, naming, songlists, spotify_auth, startup, updater
 from .collection import Collection, _is_in
 from .mechanic import Trouble
 from .providers import soundcloud
@@ -47,6 +48,7 @@ _VIDEO_QUALITIES = {"best", "1080p", "720p"}
 _MAX_REMEMBERED_LINKS = 20  # previews kept in memory so the UI can queue them by number
 _HEARTBEAT_SECONDS = 20
 _MAX_BODY_BYTES = 1_000_000
+_MAX_LIST_BYTES = 16_000_000  # a song list, packed for the way
 _SETTING_TYPES = {f.name: f.type for f in fields(config.Settings)}
 
 
@@ -203,6 +205,10 @@ class AppState:
         folder, home = self.folder_of(provider, resolved) if group else ("", None)
         if group and resolved.source_id:
             self.keep_playlist(provider, resolved, folder)
+            if provider == "list":
+                # From now on it hangs in the tree. What was not picked is not wanted, so it is not new there.
+                picked = {item.source_id for item in items}
+                self.playlists.load(resolved, [item.source_id for item in resolved.items if item.source_id not in picked])
         return self.queue.add(items, mode, audio_format, video_quality, group, force=force, folder=folder, home=home)
 
     def provider(self, name: str):
@@ -210,6 +216,11 @@ class AppState:
 
 
 # ---- reading values out of a request --------------------------------------
+
+def _is_link(text: str) -> bool:
+    """An address, not words to search for: "open.spotify.com/x" is one, "mr. blue sky" or "AC/DC" is none."""
+    return bool(re.match(r"(?:[a-z][a-z0-9+.-]*://|www\.|spotify:)|^[a-z0-9-]+(?:\.[a-z0-9-]+)+/", text, re.IGNORECASE)) and " " not in text
+
 
 def _is_match(value) -> bool:
     """A YouTube video ID, or a SoundCloud track address as the app stores it."""
@@ -309,7 +320,7 @@ def create_app(state: AppState) -> Starlette:
         if not hmac.compare_digest(given.encode(), state.token.encode()):
             raise ApiError(401, "Missing or wrong token")
 
-    def route(path: str, method: str, handler, with_body: bool = False) -> Route:
+    def route(path: str, method: str, handler, with_body: bool = False, most: int = _MAX_BODY_BYTES) -> Route:
         """Wrap a plain function as a guarded route.
 
         The handler runs in a worker thread, so slow work (reading a link,
@@ -321,7 +332,7 @@ def create_app(state: AppState) -> Starlette:
                 body: dict = {}
                 if with_body:
                     raw = await request.body()
-                    if len(raw) > _MAX_BODY_BYTES:
+                    if len(raw) > most:
                         raise ApiError(413, "The request is too large.")
                     try:
                         body = json.loads(raw or b"{}")
@@ -405,16 +416,64 @@ def create_app(state: AppState) -> Starlette:
         link = link.strip()
         provider = next((p for p in state.providers if p.handles(link)), None)
         if provider is None:
-            raise ApiError(422, "This link is not recognised. Supported: YouTube videos and playlists, "
-                                "Spotify tracks, albums and playlists.")
-        resolved = provider.resolve(link)
-        resolve_id = state.remember(provider.name, resolved)
-        mode = "audio" if provider.name == "spotify" else state.settings.mode
+            if _is_link(link):
+                raise ApiError(422, "This link is not recognised. Supported: YouTube videos and playlists, "
+                                    "Spotify tracks, albums and playlists.")
+            return preview("search", state.provider("spotify").search(link[:300]))
+        return preview(provider.name, provider.resolve(link))
+
+    def the_list(body: dict) -> Resolved:
+        """The song list in a request: a file as it is on disk, or text from the clipboard."""
+        name, data, text = body.get("name", ""), body.get("data"), body.get("text")
+        if not isinstance(name, str) or not isinstance(data if data is not None else text, str):
+            raise ApiError(422, "Choose a song list first.")
+        try:
+            raw = base64.b64decode(data, validate=True) if data is not None else text.encode()
+        except ValueError:
+            raise ApiError(422, "This file could not be read.") from None
+        resolved, sure = songlists.read(name, raw)
+        if not sure:
+            # "Artist - Title" or the other way round? The first songs that YouTube Music knows tell.
+            other, fits = songlists.turned(resolved), [0.0, 0.0]
+            for pair in [pair for pair in zip(resolved.items, other.items) if pair[0].artist][:3]:
+                try:
+                    found = [state.provider("spotify").candidates(item)[:1] for item in pair]
+                except ProviderError:
+                    break  # no internet: the usual way it is
+                fits = [fit + (best[0].score if best else 0.0) for fit, best in zip(fits, found)]
+                if abs(fits[0] - fits[1]) > 0.3:
+                    break
+            resolved = other if fits[1] > fits[0] else resolved
+        return resolved
+
+    def read_list(_request: Request, body: dict):
+        return preview("list", the_list(body))
+
+    def load_list(_request: Request, body: dict):
+        return state.playlists.load(the_list(body))
+
+    def keep_lists(_request: Request, _body: dict):
+        if not state.settings.keep_song_lists:
+            state.settings.keep_song_lists = True
+            config.save(state.settings, state.settings_file)
+        state.playlists.keep()
+        return state.playlists.kept()
+
+    def show_lists(_request: Request, _body: dict):
+        folder = state.playlists.lists_folder  # never from the request
+        if not folder.is_dir():
+            raise ApiError(404, "There are no song lists yet.")
+        subprocess.Popen(["explorer", str(folder)])
+        return {"ok": True}
+
+    def preview(source: str, resolved: Resolved) -> dict:
+        resolve_id = state.remember(source, resolved)
+        mode = state.settings.mode if source == "youtube" else "audio"
         state.collection.refresh()
-        folder, home = state.folder_of(provider.name, resolved)
-        if folder and resolved.source_id and state.store.playlist(provider.name, resolved.source_id):
-            state.keep_playlist(provider.name, resolved, folder)  # its new name, order and songs
-        homes = state.queue.homes(provider.name, folder, home)
+        folder, home = state.folder_of(source, resolved)
+        if folder and resolved.source_id and state.store.playlist(source, resolved.source_id):
+            state.keep_playlist(source, resolved, folder)  # its new name, order and songs
+        homes = state.queue.homes(source, folder, home)
         items = []
         for index, item in enumerate(resolved.items):
             already, path = state.queue.look_up(item, mode, homes)
@@ -432,7 +491,7 @@ def create_app(state: AppState) -> Starlette:
             })
         return {
             "resolve_id": resolve_id,
-            "provider": provider.name,
+            "provider": source,
             "kind": resolved.kind,
             "title": resolved.title,
             "cover_url": resolved.cover_url,
@@ -446,8 +505,8 @@ def create_app(state: AppState) -> Starlette:
     def candidates(request: Request, _body: dict):
         provider_name, resolved = state.recall(request.path_params["resolve_id"])
         index = request.path_params["index"]
-        if provider_name != "spotify":
-            raise ApiError(422, "Only Spotify tracks have matches to choose from.")
+        if provider_name == "youtube":
+            raise ApiError(422, "Only songs that are looked for by name have matches to choose from.")
         if not 0 <= index < len(resolved.items):
             raise ApiError(404, "No such item.")
         found = state.provider("spotify").candidates(resolved.items[index])
@@ -483,7 +542,7 @@ def create_app(state: AppState) -> Starlette:
                 raise ApiError(422, "A chosen match is not valid.")
             matches[int(key)] = video_id
 
-        items = [replace(resolved.items[i], match_id=matches.get(i, "")) for i in dict.fromkeys(indexes)]
+        items = [replace(resolved.items[i], match_id=matches.get(i, resolved.items[i].match_id)) for i in dict.fromkeys(indexes)]
         if isinstance(force, list):  # these again, although they are there; the others only if they are missing
             force = {resolved.items[i].source_id for i in force if 0 <= i < total}
         added = state.enqueue(provider_name, resolved, items, mode, audio_format, video_quality, force)
@@ -848,6 +907,10 @@ def create_app(state: AppState) -> Starlette:
         route("/api/playlists/look", "POST", playlists_look),
         route("/api/playlists/get", "POST", playlists_get, with_body=True),
         route("/api/playlists/hang", "POST", playlists_hang, with_body=True),
+        route("/api/song-lists/read", "POST", read_list, with_body=True, most=_MAX_LIST_BYTES),
+        route("/api/song-lists/load", "POST", load_list, with_body=True, most=_MAX_LIST_BYTES),
+        route("/api/song-lists/keep", "POST", keep_lists),
+        route("/api/song-lists/show", "POST", show_lists),
         route("/api/playlists/add", "POST", playlists_add, with_body=True),
         route("/api/put-away", "GET", put_away_waiting),
         route("/api/put-away", "POST", put_away_go, with_body=True),

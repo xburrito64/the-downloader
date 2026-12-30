@@ -501,7 +501,7 @@ class DownloadQueue:
         if job.copy_of:
             self._copy(job)
             return
-        began = time.monotonic()
+        began, known = time.monotonic(), replace(job.item)
         # A song that is already there (another match was picked, or "get it again") is downloaded
         # beside the old file and takes its place only when it is complete.
         old = Path(job.file_path) if job.file_path and Path(job.file_path).is_file() else None
@@ -519,6 +519,8 @@ class DownloadQueue:
                 pass
             if old:
                 path = self._swap_in(job, old, path)
+            if job.item != known:  # its album or picture was found along the way
+                self._store.set_item(job.id, job.item)
         except Stopped:
             self._end_stopped(job)
         except ProviderError as exc:

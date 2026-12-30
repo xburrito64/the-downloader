@@ -16,6 +16,12 @@ class Matching(unittest.TestCase):
         self.assertTrue(fits("Bohemian Rhapsody - Remastered 2011", "Queen", 354, "Bohemian Rhapsody", ["Queen"], 355))
         self.assertTrue(fits("無職転生", "藤澤慶昌", 95, "無職転生", ["藤澤慶昌"], 96))
 
+    def test_a_name_with_a_comma_is_one_name(self):
+        self.assertTrue(fits("See You Again", "Tyler, The Creator, Kali Uchis", 180, "See You Again (feat. Kali Uchis)", ["Tyler, The Creator", "Kali Uchis"], 181))
+        self.assertTrue(fits("September", "Earth, Wind & Fire", 215, "September", ["Earth, Wind & Fire"], 215))
+        self.assertFalse(fits("See You Again", "Tyler, The Creator", 180, "See You Again", ["Tyler Ward"], 180))
+        self.assertFalse(fits("See You Again", "Wiz Khalifa, Charlie Puth", 230, "See You Again", ["Charlie Puth"], 230))
+
     def test_anything_else_is_left_to_the_user(self):
         for name, wrong in {
             "live version": ("Torn (Live)", ["Natalie Imbruglia"], 244, "song"),

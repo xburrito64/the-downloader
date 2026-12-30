@@ -52,6 +52,7 @@ class Candidate:
     kind: str  # "song" (official audio), "video", or "soundcloud" (a pasted SoundCloud link)
     score: float  # 0.0 to 1.0
     cover_url: str = ""  # only for SoundCloud; YouTube pictures are found from the video ID
+    art: str = ""  # the album's picture, for songs that come without one
 
 
 def _normalise(text: str) -> str:
@@ -120,8 +121,10 @@ def score(item: Item, title: str, artists: list[str], duration_seconds: int, kin
         return best
 
     if wanted_artists:
-        main_hit = artist_hit(wanted_artists[0])
-        others = wanted_artists[1:]
+        # Some names have a comma in them ("Tyler, The Creator"), so the first few parts together may be one name.
+        hits = [artist_hit(" ".join(" ".join(wanted_artists[:count]).split())) for count in range(1, len(wanted_artists) + 1)]
+        main_hit = max(hits)
+        others = wanted_artists[hits.index(main_hit) + 1:]
         other_hit = sum(artist_hit(name) >= 1.0 for name in others) / len(others) if others else main_hit
         artist_score = 0.75 * main_hit + 0.25 * other_hit
     else:
@@ -143,6 +146,8 @@ def score(item: Item, title: str, artists: list[str], duration_seconds: int, kin
         trusted = False  # another performance altogether: only by hand
     if kind == "song":
         total += 0.03  # official audio is preferred over a music video with intro and outro
+    if not wanted_artists:
+        trusted = False  # a title alone, from a song list, fits far too many songs
     if wanted_artists and main_hit < 1.0:
         # Right title and length but a different main artist is a cover, or another performance
         # ("Clair de Lune" by a flautist). A name that is merely close does not count either.
@@ -157,6 +162,14 @@ def score(item: Item, title: str, artists: list[str], duration_seconds: int, kin
     # Untrusted results are scaled below MIN_SCORE instead of cut to one number, so their
     # order in Other match still says which is closest.
     return total if trusted else total * (MIN_SCORE - 0.01)
+
+
+def _art(result: dict) -> str:
+    """The album's picture in a size that is good enough for a song. It is offered as a tiny one."""
+    pictures = [picture for picture in result.get("thumbnails") or [] if picture and picture.get("url")]
+    if not pictures:
+        return ""
+    return re.sub(r"=w\d+-h\d+[^/]*$", "=w544-h544-l90-rj", max(pictures, key=lambda picture: picture.get("width") or 0)["url"])
 
 
 def _duration(result: dict) -> int:
@@ -211,6 +224,7 @@ class _Found:
                 album=album or ((result.get("album") or {}).get("name", "") if isinstance(result.get("album"), dict) else ""),
                 duration_seconds=duration,
                 kind=kind,
+                art=_art(result) if kind == "song" else "",
                 score=score(self.item, title, artists, duration, kind),
             )
 
@@ -244,6 +258,8 @@ class Matcher:
         query = f"{item.artist.split(', ')[0]} {item.title}".strip()
         found = _Found(item)
         found.add(self._search(query, "songs", limit), "song")
+        if found.best() < 0.85 and ", " in item.artist:  # several artists, or one with a comma in the name
+            found.add(self._search(f"{item.artist} {item.title}", "songs", limit), "song")
         # The next steps only run when nothing convincing was found, so most songs cost one search.
         if found.best() < 0.85:
             self._from_album(item, found)
@@ -274,6 +290,18 @@ class Matcher:
             found.add(self._search(query.strip(), "songs", limit), "song")
             found.add(self._search(query.strip(), "videos", limit), "video")
         return found.sorted()
+
+    @engine.using
+    def songs(self, query: str, limit: int = 20) -> list[Item]:
+        """The search on Home: songs for some words, each tied to the recording it was found as."""
+        items = {}
+        for result in self._search(query, "songs", limit):
+            video_id, title = result.get("videoId"), result.get("title")
+            if video_id and title and result.get("isAvailable", True):
+                items.setdefault(video_id, Item(
+                    "spotify", f"song:{video_id}", "", title, ", ".join(a["name"] for a in result.get("artists") or [] if a and a.get("name")),
+                    (result.get("album") or {}).get("name") or "", _duration(result), _art(result), match_id=video_id))
+        return list(items.values())
 
     def _from_album(self, item: Item, found: _Found) -> None:
         """Look for the song inside its album on YouTube Music.

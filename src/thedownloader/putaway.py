@@ -119,13 +119,13 @@ class PutAway:
             path = music / LOOSE
             return {"title": f"Single songs from {'Spotify' if provider == 'spotify' else 'YouTube'}", "path": str(path),
                     "to": LOOSE, "new": not path.is_dir(), "playlist": None}
-        playlist = self._store.playlist_in(provider, folder)
+        playlist = self._store.playlist_in(provider, folder) or (self._store.playlist_in("list", folder) if provider == "spotify" else None)
         items = [Item(provider, entry["id"], "", entry["title"], entry["artist"], duration_seconds=entry["seconds"],
                       isrc=entry["isrc"]) for entry in playlist["items"]] if playlist else []
         home = self._collection.home_for(playlist["title"] if playlist else folder, items, playlist["home"] if playlist else "")
         path = home or music / folder
         return {"title": folder, "path": str(path), "to": path.name, "new": not path.is_dir(),
-                "playlist": playlist["source_id"] if playlist else None}
+                "playlist": (playlist["provider"], playlist["source_id"]) if playlist else None}
 
     def go(self, chosen: list[str]) -> dict:
         """Move the chosen folders. {"moved": number, "stayed": [{"title", "why"}], "renamed": [{"was", "is"}]}"""
@@ -146,7 +146,7 @@ class PutAway:
                     if why != _SAME:  # the one that was in the music folder before is not ours to take back
                         ours.append((old, new))
                 if done and group["playlist"]:
-                    self._store.set_home(group["id"].split("/")[0], group["playlist"], group["path"])
+                    self._store.set_home(*group["playlist"], group["path"])
                 moves += done
                 if group["becomes"] and any(pair in ours for pair in done):
                     updated[group["path"]] = str(Path(group["path"]).with_name(group["becomes"]))
