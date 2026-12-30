@@ -135,7 +135,7 @@
       {#if late}{@render waiting(late)}{/if}
       {#if whole}<p class="for">{plural(whole, "folder")} {whole === 1 ? "is" : "are"} complete on the phone.</p>{/if}
       <div class="end">
-        <span class="for">{cloud ? `${cloud} of them ${cloud === 1 ? "comes" : "come"} out of the cloud first, so this takes longer. ` : ""}{count ? "The app can't delete anything on the phone, so look before you send." : "Only the month in the name changes. The songs stay as they are."}</span>
+        <span class="for">{cloud ? `${cloud} of them ${cloud === 1 ? "comes" : "come"} out of the cloud first, so this takes longer. ` : ""}{!chosen.length ? "Pick the folders that should go there." : count ? "The app can't delete anything on the phone, so look before you send." : "Only the month in the name changes. The songs stay as they are."}</span>
         <button class="big" onclick={go} disabled={!chosen.length || busy}>{busy ? "Starting" : count || !chosen.length ? `Send ${count || ""}` : "Update"}</button>
       </div>
     {/if}

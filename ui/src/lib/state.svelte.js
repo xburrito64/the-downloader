@@ -18,7 +18,8 @@ export const app = $state({
   phone: null,         // what the connected phone is missing: { phones, phone, shelves, count }
   phoneOpen: false,    // its window
   // How the sending goes. late: handed over, but not arrived yet.
-  sending: { state: "", phone: "", sent: 0, total: 0, title: "", late: 0, problem: "", stayed: [], renamed: [], kept: [] },
+  sending: { state: "", phone: "", sent: 0, total: 0, title: "", late: 0, problem: "", stayed: [], renamed: [], kept: [], folders: {} },
+  phoneFor: {},        // playlists that were put on the phone since the app opened, by ID: { phone, to }
   // My playlists, as the lantern tree shows them, and how the last look for new songs went.
   lists: { lists: [], loaded: false, looking: false, problem: "", logged_in: true, may_liked: true, login_ends: 0 },
   matchFor: null,      // the Spotify download whose "Pick another match" window is open
@@ -242,7 +243,7 @@ export async function start() {
       const before = app.sending.state;
       app.sending = event;
       if (before !== "sending" || event.state !== "done" || app.phoneOpen) return;   // its window says it already
-      if (event.problem) notify("The phone went quiet, not every song has arrived. Look in the Library, under To the phone.", "problem");
+      if (event.problem) notify("The phone went quiet, not every song has arrived. Wake it up, then send the rest.", "problem");
       else if (event.sent) notify(`${event.sent === 1 ? "1 song has" : `${event.sent} songs have`} arrived on your phone.`, "good");
       else if (event.renamed.length) notify("The month is up to date on your phone.", "good");
     },

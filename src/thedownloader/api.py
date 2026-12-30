@@ -520,6 +520,18 @@ def create_app(state: AppState) -> Starlette:
         state.playlists.hang(body["id"], body["up"])
         return {"ok": True}
 
+    def playlist_on_phone(request: Request, _body: dict):
+        return state.playlists.on_phone(request.query_params.get("id", ""))
+
+    def playlist_to_phone(_request: Request, body: dict):
+        if not isinstance(body.get("id"), str) or not isinstance(body.get("phone"), str):
+            raise ApiError(422, "Choose what to send.")
+        try:
+            state.playlists.to_phone(body["id"], body["phone"])
+        except NoPhone as exc:
+            raise ApiError(422, str(exc)) from None
+        return state.to_phone.now
+
     def playlists_add(_request: Request, body: dict):
         link = body.get("link")
         if not isinstance(link, str) or not link.strip() or len(link) > 2000:
@@ -831,6 +843,8 @@ def create_app(state: AppState) -> Starlette:
         route("/api/listen", "POST", listen, with_body=True),
         route("/api/playlists", "GET", my_playlists),
         route("/api/playlists/one", "GET", playlist_details),
+        route("/api/playlists/phone", "GET", playlist_on_phone),
+        route("/api/playlists/phone", "POST", playlist_to_phone, with_body=True),
         route("/api/playlists/look", "POST", playlists_look),
         route("/api/playlists/get", "POST", playlists_get, with_body=True),
         route("/api/playlists/hang", "POST", playlists_hang, with_body=True),

@@ -1733,4 +1733,20 @@ A new page with my own playlists, so nothing has to be pasted any more. Each one
 
 **Tested:** 146 checks, 14 of them new, with a pretend Spotify that answers in pages like the real one. The page was clicked through in the real app with 154 made-up playlists, in 900 x 620, 1104 x 720 and 1920 x 1040, also with an old login, one that ends soon, and nothing set up. With 5,000 songs in 20 playlists it counts everything in half a second.
 
-**Not tested:** the real Spotify with this page. That is the owner's first try.
+**First real use:** the owner tried it with the real Spotify (over 150 playlists) and likes it.
+
+### Dec 31, 2026: A playlist goes on the phone from its lantern
+
+Wanted by the owner after the first try: open a playlist, click **Put on my phone**, and it is there in a folder with the playlist's name.
+
+- **The button** is under the lantern, next to a little phone. Below it stands what would happen: how many songs, and into which folder. One click sends them, without a second question. **Stop** is there while it runs.
+- **The folder:** the one the phone already has for this playlist, also when only the month in its name differs. Otherwise a new one, called like the playlist's folder on this PC ("Jammies [Nov 2026]"), or like the playlist when its songs were not put away yet. When only the month is old, the button updates it.
+- **Straight after downloading works too.** "To the phone" in the Library only knows the music folder. From the lantern, songs that are still in the download folder go along, so nothing has to be put away first. They are copied; put away later, they are recognised on the phone and not sent again.
+- **Only what is missing is sent,** with the same care as before: nothing on the phone is replaced or deleted.
+- **Several playlists one after the other:** clicked while another one is still going, a playlist joins the same round.
+- **What can be seen:** each song that arrives is a firefly that flies from the lantern into the phone, and its screen fills up. It smiles when everything is there, and falls asleep when the real phone goes quiet or is not connected. In the tree, a small phone beside the number of songs says that all of a playlist is on the phone, or how far it is.
+- Without a phone that Windows has ever shown on this PC, there is no button.
+
+**Tested:** 148 checks, two of them new. Clicked through with a pretend phone: a new folder, only the missing songs, two playlists at once, stopping, a phone that goes quiet and wakes up, not connected, an old month, and songs from the download folder. With the real phone only by looking: it finds the two playlists that are there complete, and the others as new.
+
+**Not tested:** sending from the lantern to the real phone. The sending itself is the one that is in use since Dec 30.

@@ -15,9 +15,10 @@ import time
 from dataclasses import asdict
 
 from . import spotify_auth
-from .collection import is_folder_of
+from .collection import Song, _key, is_folder_of
 from .providers.base import Item, ProviderError, Resolved
 from .providers.spotify import LIKED
+from .putaway import without_month
 
 LOOK_AGAIN_AFTER = 30 * 60  # seconds: opening the app again soon after does not look again
 _START_DELAY = 4.0  # the window opens first
@@ -175,10 +176,11 @@ class Playlists:
         """What a lantern shows. A playlist that was never read is only a name and a number."""
         card = {"id": f"{row['provider']}:{row['source_id']}", "provider": row["provider"], "liked": row["source_id"] == LIKED,
                 "title": row["title"], "cover_url": row["cover_url"], "total": row["total"], "up": up,
-                "read": bool(row["read_at"]), "have": 0, "new": 0, "coming": 0, "failed": 0}
+                "read": bool(row["read_at"]), "have": 0, "new": 0, "coming": 0, "failed": 0, "phone": False}
         if up and row["read_at"]:
             _resolved, groups = self._sorted(row)
             card |= {name: len(groups[name]) for name in ("have", "new", "coming", "failed")}
+            card["phone"] = self._all_there(row, card["have"])
         return card
 
     def overview(self) -> dict:
@@ -215,6 +217,63 @@ class Playlists:
                 "songs": [view(item) for item in latest(groups["new"])], "aside": [view(item) for item in latest(groups["aside"])],
                 "last": [view(item) for item in latest(groups["have"])[:5]], "next": [view(item) for item in groups["coming"][:6]],
                 "gone": sum(1 for song in row["gone"] if here(song)), "left_out": resolved.left_out}
+
+    # ---- on the phone ------------------------------------------------------
+
+    def _files(self, row: dict) -> tuple[str, list[tuple[Song, str]]]:
+        """The songs of a playlist that are on this PC, each with its path inside the playlist's folder, and that
+        folder's name. They may be in the music folder, still in the download folder, or some here and some there."""
+        state, resolved = self._state, self._resolved(row)
+        folder, home = state.folder_of(row["provider"], resolved)
+        places = state.queue.homes(row["provider"], folder, home)
+        busy = {os.path.normcase(path) for path in self._store.busy_files()}
+        songs: list[tuple[Song, str]] = []
+        if places is None:  # playlists get no folders of their own here: then the songs one by one
+            for item in {item.source_id: item for item in resolved.items}.values():
+                songs += [(song, os.path.basename(song.path)) for song in state.collection.find(item)[:1]]
+        for place in reversed(places or []):  # the music folder first
+            for where in ("music", "downloads"):
+                for name, inside in state.collection.folders(where, place.parent).items():
+                    if name.casefold() == place.name.casefold():
+                        songs += [(song, song.path[len(str(place)) + 1:]) for song in inside]
+        name = home.name if home else folder
+        return name, [pair for pair in songs if os.path.normcase(pair[0].path) not in busy
+                      and os.path.normcase(os.path.splitext(pair[0].path)[0]) not in busy]
+
+    def on_phone(self, list_id: str) -> dict:
+        """What of a playlist is on each connected phone, and what could be put there."""
+        row, sender = self._row(list_id), self._state.to_phone
+        self._state.collection.refresh(force=True)
+        name, songs = self._files(row)
+        found = []
+        for phone, folder in (sender.phones() if songs else {}).items():
+            shelf = sender.one(folder, name, songs, row["title"])
+            if shelf:
+                found.append({"phone": phone, **{key: shelf[key] for key in ("to", "new", "count", "there", "cloud", "late", "becomes")}})
+        return {"known": bool(self._state.collection.phones()), "songs": len(songs), "phones": found}
+
+    def to_phone(self, list_id: str, phone: str) -> None:
+        """Send what the phone does not have of a playlist, into its folder there."""
+        row = self._row(list_id)
+        self._state.collection.refresh(force=True)
+        name, songs = self._files(row)
+        self._state.to_phone.send_one(phone, name, songs, row["title"])
+
+    def _all_there(self, row: dict, have: int) -> bool:
+        """Whether the phone has the whole playlist, as far as is known without asking it."""
+        collection = self._state.collection
+        if not have:
+            return False
+        name, songs = self._files(row)
+        for root in collection.phones():
+            folders = collection.folders("phone", root)
+            same = [folder for folder in folders if _key(without_month(folder)) == _key(without_month(name)) or is_folder_of(folder, row["title"])]
+            there = [song for folder in same for song in folders[folder]]
+            names = {_key(os.path.splitext(os.path.basename(song.path))[0]) for song in there}
+            isrcs = {song.isrc for song in there} - {""}
+            if there and all(_key(os.path.splitext(inside)[0].rpartition(os.sep)[2]) in names or song.isrc in isrcs for song, inside in songs):
+                return True
+        return False
 
     # ---- asking for songs --------------------------------------------------
 

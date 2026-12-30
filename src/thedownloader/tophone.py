@@ -23,7 +23,7 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
-from .collection import Collection, Song, _is_in, _key, _list
+from .collection import Collection, Song, _is_in, _key, _list, is_folder_of
 from .putaway import NoMusicFolder, month_of, without_month
 
 AT_ONCE = 3  # songs that are handed over but have not arrived yet
@@ -46,11 +46,18 @@ class ToPhone:
         self._lock = threading.Lock()
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
+        self._root = Path()  # the phone's folder that is being sent to
+        self._files: list[tuple[Song, Path]] = []  # what still has to be handed over; more can be added meanwhile
+        self._names: list[tuple[Path, Path, bool]] = []
+        self._asked: set[str] = set()  # every file of this round, so nothing is sent twice
+        self._open = False  # the round still takes more
+        self._saying = threading.RLock()
         self._refused: set[str] = set()  # folders whose name the phone did not let the app change: not tried again
         # state: "" (nothing was sent yet), "sending" or "done". late: handed over, but not arrived.
         # renamed: folders that got a new month, {"was", "is"}. kept: those that should have, but could not.
+        # folders: how far each folder on the phone is, {name: [arrived, all]}.
         self.now = {"state": "", "phone": "", "sent": 0, "total": 0, "title": "", "late": 0, "problem": "", "stayed": [],
-                    "renamed": [], "kept": []}
+                    "renamed": [], "kept": [], "folders": {}}
 
     # ---- looking -------------------------------------------------------------
 
@@ -70,9 +77,26 @@ class ToPhone:
         if music is None or not music.is_dir():
             return []
         self._collection.refresh(force=True)
+        shelves: dict[str, list[tuple[Song, str]]] = {}
+        for song in self._collection.songs("music"):
+            inside = Path(os.path.relpath(song.path, music)).parts
+            if len(inside) > 1:
+                shelves.setdefault(inside[0], []).append((song, os.path.relpath(song.path, music / inside[0])))
+        there = self._look(phone)
+        result = [self._shelf(phone, there, title, songs) for title, songs in shelves.items()] if there else []
+        return sorted(result, key=lambda shelf: (shelf["new"], shelf["title"].casefold()))
+
+    def one(self, phone: Path, title: str, songs: list[tuple[Song, str]], playlist: str = "") -> dict | None:
+        """The same for one playlist, whose songs may be in more than one place on this PC: each with its path
+        inside the folder. title: the folder's name when it is new on the phone. None when the phone is away."""
+        there = self._look(phone)
+        return self._shelf(phone, there, title, songs, playlist) if there else None
+
+    def _look(self, phone: Path) -> tuple[dict[str, list[Song]], dict[str, str]] | None:
+        """What is on the phone: its folders with their songs, and the ISRC of each file. None when it is away."""
         there = _list(phone, "phone")
         if there is None:
-            return []
+            return None
         numbers = {os.path.normcase(song.path): song.isrc for song in self._collection.songs("phone")}
         on_phone: dict[str, list[Song]] = {}
         for song in there.values():
@@ -81,30 +105,31 @@ class ToPhone:
             for entry in entries:
                 if entry.is_dir():
                     on_phone.setdefault(entry.name, [])
-        shelves: dict[str, list[Song]] = {}
-        for song in self._collection.songs("music"):
-            inside = Path(os.path.relpath(song.path, music)).parts
-            if len(inside) > 1:
-                shelves.setdefault(inside[0], []).append(song)
-        result = []
-        for title, songs in shelves.items():
-            same = [name for name in on_phone if (phone / name).is_dir() and _key(without_month(name)) == _key(without_month(title))]
-            to = title if title in same else max(same, key=lambda name: len(on_phone[name]), default=title)
-            names = {_key(Path(song.path).stem) for song in on_phone.get(to, [])}
-            isrcs = {numbers.get(os.path.normcase(song.path), "") for song in on_phone.get(to, [])} - {""}
-            files = []
-            for song in sorted(songs, key=lambda song: song.path.casefold()):
-                name = _key(Path(song.path).stem)
-                if name not in names and not (song.isrc and song.isrc in isrcs):
-                    names.add(name)
-                    files.append((song, phone / to / os.path.relpath(song.path, music / title)))
-            late = sum(not self.arrived(Path(song.path)) for song in on_phone.get(to, []))
-            here, that = month_of(title), month_of(to)
-            older = bool(here and that and that < here) and not late and str(phone / to) not in self._refused
-            result.append({"title": title, "to": to, "new": not same, "files": files, "count": len(files),
-                           "there": len(songs) - len(files), "cloud": sum(song.cloud for song, _new in files),
-                           "late": late, "becomes": title if older else ""})
-        return sorted(result, key=lambda shelf: (shelf["new"], shelf["title"].casefold()))
+        return on_phone, numbers
+
+    def _shelf(self, phone: Path, there: tuple[dict[str, list[Song]], dict[str, str]], title: str,
+               songs: list[tuple[Song, str]], playlist: str = "") -> dict:
+        on_phone, numbers = there
+        folders = [name for name in on_phone if (phone / name).is_dir()]
+        same = [name for name in folders if _key(without_month(name)) == _key(without_month(title))] \
+            or [name for name in folders if playlist and is_folder_of(name, playlist)]
+        to = title if title in same else max(same, key=lambda name: len(on_phone[name]), default=title)
+        names = {_key(Path(song.path).stem) for song in on_phone.get(to, [])}
+        isrcs = {numbers.get(os.path.normcase(song.path), "") for song in on_phone.get(to, [])} - {""}
+        files, mine = [], set()
+        for song, inside in sorted(songs, key=lambda pair: pair[1].casefold()):
+            name = _key(Path(song.path).stem)
+            if name in mine:
+                continue  # it is in both places on this PC
+            mine.add(name)
+            if name not in names and not (song.isrc and song.isrc in isrcs):
+                files.append((song, phone / to / inside))
+        late = sum(not self.arrived(Path(song.path)) for song in on_phone.get(to, []))
+        here, that = month_of(title), month_of(to)
+        older = bool(here and that and that < here) and not late and str(phone / to) not in self._refused
+        return {"title": title, "to": to, "new": not same, "files": files, "count": len(files),
+                "there": len(mine) - len(files), "cloud": sum(song.cloud for song, _new in files),
+                "late": late, "becomes": title if older else ""}
 
     # ---- sending -------------------------------------------------------------
 
@@ -113,23 +138,44 @@ class ToPhone:
         return self._thread is not None and self._thread.is_alive()
 
     def send(self, phone: str, chosen: list[str]) -> None:
-        """Send what is missing of the chosen folders, in the background."""
+        """Send what is missing of the chosen folders of the music folder, in the background."""
+        if self._collection.music is None or not self._collection.music.is_dir():
+            raise NoMusicFolder()
+        self._take(phone, lambda folder: [shelf for shelf in self.missing(folder) if shelf["title"] in chosen])
+
+    def send_one(self, phone: str, title: str, songs: list[tuple[Song, str]], playlist: str = "") -> None:
+        """Send what is missing of one playlist, see one()."""
+        self._take(phone, lambda folder: [shelf for shelf in [self.one(folder, title, songs, playlist)] if shelf])
+
+    def _take(self, phone: str, find: Callable[[Path], list[dict]]) -> None:
+        """Start a round, or add to the one that is under way."""
         with self._lock:
-            if self.sending:
-                return
-            if self._collection.music is None or not self._collection.music.is_dir():
-                raise NoMusicFolder()
             folder = self.phones().get(phone)
             if folder is None:
                 raise NoPhone()
-            shelves = [shelf for shelf in self.missing(folder) if shelf["title"] in chosen]
-            files = [pair for shelf in shelves for pair in shelf["files"]]
+            more = self.sending and self._open and folder == self._root
+            if self.sending and not more:
+                return  # another phone's turn, or it is just finishing
+            if not more:
+                self._asked = set()
+            shelves = find(folder)
+            files = [pair for shelf in shelves for pair in shelf["files"] if os.path.normcase(pair[1]) not in self._asked]
             names = [(folder / shelf["to"], folder / shelf["becomes"], bool(shelf["files"])) for shelf in shelves if shelf["becomes"]]
+            self._asked |= {os.path.normcase(new) for _song, new in files}
+            if more:
+                self._files += files
+                self._names += [name for name in names if name not in self._names]
+                self._say(more=files)
+                return
+            self._root, self._files, self._names, self._open = folder, files, names, True
             self._stop.clear()
-            self._say(state="sending", phone=phone, sent=0, total=len(files), title="", late=0, problem="", stayed=[],
-                      renamed=[], kept=[])
-            self._thread = threading.Thread(target=self._send, args=(files, names), name="to-phone", daemon=True)
+            self._say(state="sending", phone=phone, sent=0, total=0, title="", late=0, problem="", stayed=[],
+                      renamed=[], kept=[], folders={}, more=files)
+            self._thread = threading.Thread(target=self._send, name="to-phone", daemon=True)
             self._thread.start()
+
+    def _folder_of(self, new: Path) -> str:
+        return new.relative_to(self._root).parts[0]
 
     def stop(self) -> None:
         self._stop.set()
@@ -139,21 +185,45 @@ class ToPhone:
         if self._thread is not None:
             self._thread.join(3)
 
-    def _say(self, **news) -> None:
-        self.now = {**self.now, **news}
-        self._tell({"type": "phone", **self.now})
+    def _say(self, more: list[tuple[Song, Path]] = (), arrived: Path | None = None, **news) -> None:
+        """Note how it stands and tell the window. more: files that were added. arrived: one that is there now."""
+        with self._saying:
+            now = {**self.now, **news}
+            folders = {name: [*counts] for name, counts in now["folders"].items()}
+            for _song, new in more:
+                folders.setdefault(self._folder_of(new), [0, 0])[1] += 1
+            if arrived is not None:
+                folders[self._folder_of(arrived)][0] += 1
+            self.now = {**now, "folders": folders, "total": now["total"] + len(more), "sent": now["sent"] + (arrived is not None)}
+            self._tell({"type": "phone", **self.now})
 
-    def _send(self, files: list[tuple[Song, Path]], names: list[tuple[Path, Path, bool]]) -> None:
+    def _next(self) -> tuple[Song, Path] | None:
+        with self._lock:
+            return self._files.pop(0) if self._files else None
+
+    def _finished(self) -> bool:
+        """Nothing is left. From here on nothing can be added to this round."""
+        with self._lock:
+            self._open = bool(self._files)
+            return not self._open
+
+    def _send(self) -> None:
         on_the_way: list[tuple[Song, Path]] = []
         handed: list[Path] = []
         problem = ""
         try:
-            for song, new in files:
+            while not self._stop.is_set():
                 if not self._wait(on_the_way, AT_ONCE - 1):
                     problem = "away"
                     break
-                if self._stop.is_set():
-                    break
+                pair = None if self._stop.is_set() else self._next()
+                if pair is None:
+                    if not self._wait(on_the_way, 0):
+                        problem = "away"
+                    if on_the_way or self._stop.is_set() or self._finished():
+                        break
+                    continue
+                song, new = pair
                 self._say(title=Path(song.path).stem)
                 why = self._hand_over(song, new)
                 if why == "away":
@@ -164,13 +234,17 @@ class ToPhone:
                 else:
                     on_the_way.append((song, new))
                     handed.append(new)
-            if not self._wait(on_the_way, 0) and not self._stop.is_set():
+            with self._lock:
+                self._open = False
+            if on_the_way and problem != "away" and not self._wait(on_the_way, 0) and not self._stop.is_set():
                 problem = "away"
             if not on_the_way and not problem and not self._stop.is_set():
-                for was, now, waited in names:
+                for was, now, waited in self._names:
                     if not waited or any(_is_in(path, was) for path in handed):  # nothing new in it, no new month
                         self._rename(was, now)
         finally:
+            with self._lock:
+                self._open, self._files = False, []
             self._say(state="done", title="", late=len(on_the_way), problem=problem)
             self._tell({"type": "library"})
 
@@ -195,7 +269,7 @@ class ToPhone:
                     on_the_way.remove(pair)
                     self._collection.on_the_phone(*pair)
                     since = time.monotonic()
-                    self._say(sent=self.now["sent"] + 1)
+                    self._say(arrived=pair[1])
             if len(on_the_way) <= most:
                 return True
             if time.monotonic() - since > PATIENCE:

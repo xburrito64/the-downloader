@@ -194,6 +194,40 @@ class Living(Api, CollectionCase):
         self.assertNotIn("Jam", self.look())
         self.assertEqual(self.call("GET", "/api/playlists/one?id=spotify:nothing")[0], 404)
 
+    def test_onto_the_phone(self):
+        phone = self.folder / "CrossDevice" / "My Phone" / "storage" / "Music"
+        phone.mkdir(parents=True)
+        jam, mix = self.spotify.put("Jam", 1, 2, 3), self.spotify.put("Mix", 4)
+        self.look()
+        self.get(jam, songs=["id0001", "id0002"])
+        ask = lambda list_id: self.call("GET", f"/api/playlists/phone?id={list_id}")[1]
+        send = lambda list_id: (self.call("POST", "/api/playlists/phone", {"id": list_id, "phone": "My Phone"})[0],
+                                self.until(lambda: not self.state.to_phone.sending))[0]
+        self.assertFalse(ask(jam)["known"])
+        self.state.collection.phones = lambda: [phone]
+        self.assertEqual((ask(jam)["known"], ask(jam)["phones"]), (True, []))  # known, but not connected
+        self.assertEqual(send(jam), 422)
+        self.state.to_phone.connected = lambda folder: True
+        self.state.to_phone.arrived = lambda path: path.is_file()
+        # Straight from the download folder into a folder with the playlist's name.
+        found = ask(jam)["phones"][0]
+        self.assertEqual((found["to"], found["new"], found["count"]), ("Jam", True, 2))
+        self.assertFalse(self.look()["Jam"]["phone"])
+        self.assertEqual(send(jam), 200)
+        self.assertEqual(self.names(phone / "Jam"), ["Someone - Song 1.opus", "Someone - Song 2.opus"])
+        self.assertEqual(len(self.names(self.downloads / "Jam")), 2)  # they are copied, not moved
+        self.assertTrue(self.look()["Jam"]["phone"])
+        # Some are put away, one is still in the download folder; the folder on the phone has a month.
+        self.call("POST", "/api/put-away", {"folders": ["spotify/Jam"]})
+        os.rename(phone / "Jam", phone / "Jam [Nov 2026]")
+        self.get(jam, songs=["id0003"])
+        found = ask(jam)["phones"][0]
+        self.assertEqual((found["to"], found["new"], found["count"], found["there"]), ("Jam [Nov 2026]", False, 1, 2))
+        send(jam)
+        self.assertEqual((self.names(phone), len(self.names(phone / "Jam [Nov 2026]"))), (["Jam [Nov 2026]"], 3))
+        self.assertEqual(ask(jam)["phones"][0]["count"], 0)
+        self.assertEqual(ask(mix)["songs"], 0)  # nothing of it is on this PC
+
     def test_a_youtube_playlist_moves_in(self):
         self.youtube.resolve = lambda link: Resolved("playlist", "Mix", [], source_id="PL1")
         for wrong in ("https://open.spotify.com/playlist/x", "hello"):

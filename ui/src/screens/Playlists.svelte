@@ -459,7 +459,7 @@
 
   {#if near}
     {#key near}
-      <CloseUp id={near} card={byId.get(near)} {get} {risen} onclose={(changed) => { near = ""; if (changed) loadLists(); }} />
+      <CloseUp id={near} card={byId.get(near)} {get} {risen} {fly} onclose={(changed) => { near = ""; if (changed) loadLists(); }} />
     {/key}
   {/if}
   <div class="air" bind:this={air} aria-hidden="true"></div>

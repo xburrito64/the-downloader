@@ -2,12 +2,13 @@
   // One lantern up close, with what is new in its playlist beside it.
   import { onMount } from "svelte";
   import Cover from "./Cover.svelte";
+  import PutOnPhone from "./PutOnPhone.svelte";
   import { heart, lantern } from "./lanternArt.js";
   import { api } from "./api.js";
   import { duration, plural } from "./format.js";
   import { app, attempt, login, notify } from "./state.svelte.js";
 
-  let { id, card = null, get, risen, onclose } = $props();
+  let { id, card = null, get, risen, fly, onclose } = $props();
 
   const add = $derived(id === "add");
   let one = $state.raw(null);         // everything about it, once it was read
@@ -17,6 +18,7 @@
   let showAside = $state(false);
   let link = $state("");
   let busy = $state(false);
+  let swing = $state();
 
   async function read() {
     if (add) return;
@@ -100,14 +102,17 @@
 {/snippet}
 
 <div class="near" role="presentation" onclick={(event) => event.target === event.currentTarget && onclose()}>
+  <div class="side">
   <div class="one" role="presentation" style:--lit={lit}>
-    <div class="swing" class:cold>
+    <div class="swing" class:cold bind:this={swing}>
       <i class="glow"></i>
       <img class="art" src={lantern(cold)} alt="" draggable="false">
       {#if add}<b class="plus">+</b>{:else if card}
         <span class="pic">{#if card.liked}<img src={heart()} alt="" draggable="false">{:else}<Cover url={card.cover_url} label={card.title} />{/if}</span>
       {/if}
     </div>
+  </div>
+  {#if card?.up && !add}<PutOnPhone {id} {card} {fly} lantern={() => swing} />{/if}
   </div>
 
   <div class="what">
@@ -180,7 +185,9 @@
   .near { position: absolute; inset: 0; z-index: 6; background: rgba(7, 8, 34, .94); display: grid; grid-template-columns: minmax(230px, 330px) minmax(0, 420px); grid-template-rows: minmax(0, 1fr); gap: 34px;
     justify-content: center; padding: 0 28px; animation: fade 240ms; }
   @keyframes fade { from { opacity: 0; } }
-  .one { position: relative; justify-self: center; width: 204px; margin-top: 90px; height: 264px; }
+  .side { display: grid; justify-items: center; align-content: start; gap: 22px; pointer-events: none; min-height: 0; }
+  .side > :global(*) { pointer-events: auto; }
+  .one { position: relative; width: 204px; margin-top: 90px; height: 264px; }
   .one::before { content: ""; position: absolute; left: 100px; top: -100px; height: 103px; width: 4px; background: #6b4a34; }
   .swing { position: relative; width: 204px; height: 264px; transform-origin: 50% -90px; animation: lower 620ms cubic-bezier(.3, 1.2, .5, 1); }
   @keyframes lower { from { transform: translateY(-300px) rotate(4deg); } }

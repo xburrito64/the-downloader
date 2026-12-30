@@ -199,6 +199,22 @@ class Sending(PhoneCase):
             sender.send(NAME, ["Jammies"])
         self.assertEqual(self.names(self.phone), [])
 
+    def test_more_can_be_added_while_it_is_sending(self):
+        self.save(self.music / "Jammies", 1, 2)
+        self.save(self.music / "Calm", 3, 4)
+        sender = self.sender()
+        gate = threading.Event()
+        sender.arrived = lambda path: path.is_file() and gate.is_set()
+        with mock.patch.object(tophone, "PATIENCE", 5):
+            sender.send(NAME, ["Jammies"])
+            sender.send(NAME, ["Jammies", "Calm"])  # Jammies was asked for already
+            self.assertEqual((sender.now["total"], sender.now["folders"]), (4, {"Jammies": [0, 2], "Calm": [0, 2]}))
+            gate.set()
+            sender._thread.join(8)
+        now = sender.now
+        self.assertEqual((now["state"], now["sent"], now["stayed"], now["folders"]), ("done", 4, [], {"Jammies": [2, 2], "Calm": [2, 2]}))
+        self.assertEqual([len(self.names(self.phone / name)) for name in ("Jammies", "Calm")], [2, 2])
+
     def test_an_ordinary_folder_is_no_phone(self):
         self.assertFalse(tophone.is_connected(self.phone))
         self.assertFalse(tophone.has_arrived(self.phone / "nothing.opus"))
