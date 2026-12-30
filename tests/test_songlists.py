@@ -3,6 +3,7 @@ import base64
 import csv
 import os
 import tempfile
+import time
 import unittest
 from dataclasses import asdict
 from pathlib import Path
@@ -57,6 +58,13 @@ class Reading(unittest.TestCase):
                     self.assertNotIn(cell.strip()[:1], ("=", "+", "-", "@"), cell)
             found = songlists.read("x.csv", file.read_bytes())[0]
         self.assertEqual(([item.title for item in found.items], found.items[0].artist, found.title), (titles, "@me", "=List"))
+
+    def test_an_endless_run_of_signs_costs_no_time(self):
+        began = time.perf_counter()
+        for sign in ("\t", ";", "'", '"', " ", "\n", ";'", "; ", "='", ";="):
+            text = sign * 100_000
+            self.assertEqual(songlists._told(songlists._inert(text)), text)
+        self.assertLess(time.perf_counter() - began, 3)
 
     def test_covers_only_come_from_picture_servers(self):
         for wrong in ("http://i.scdn.co/a", "https://127.0.0.1/a", "https://evil.example/a", "https://i.scdn.co.evil.example/a",

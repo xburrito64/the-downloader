@@ -45,20 +45,30 @@ _ISRC = re.compile(r"^[A-Z]{2}[A-Z0-9]{8,12}$")
 _DASH = re.compile(r"\s+[-\u2013\u2014]\s+|\t+")
 # Where Excel could see a cell that begins like a sum. In many countries it splits at ";" and not at ",", so one can
 # begin in the middle of a title too.
-_SUM = re.compile(r"""(^\s*|[;\t\r\n][\s"]*)('*)(?=[=+\-@])""")
+# Each run of such signs is looked at once, as a whole, so an endless one in somebody's file costs no time.
+_SUM = re.compile(r"""(?<![\s;"'])[\s;"']*+(?=[=+\-@])""")
 _NUMBERED = re.compile(r"^\s*\d{1,4}\s*[.)]\s+")
 
 
 # ---- writing -------------------------------------------------------------------
 
+def _marked(text: str, change) -> str:
+    def one(found: re.Match) -> str:
+        head = found[0].rstrip("'")
+        marks = found[0][len(head):]
+        begins = found.start() == 0 or any(sign in head for sign in ";\t\r\n")
+        return head + (change(marks) if begins else marks)
+    return _SUM.sub(one, text)
+
+
 def _inert(cell) -> str:
     """A song called "=1+1" must not be a sum when the list is opened in Excel. The mark is taken away when it is read."""
-    return _SUM.sub(r"\1'\2", str(cell))
+    return _marked(str(cell), lambda marks: marks + "'")
 
 
 def _told(cell: str) -> str:
     """The cell as it was before _inert: exactly one mark less."""
-    return _SUM.sub(lambda found: found[1] + found[2][1:], cell)
+    return _marked(cell, lambda marks: marks[1:])
 
 
 def write(path: Path, title: str, list_id: str, songs: list[dict]) -> bool:
@@ -143,7 +153,7 @@ def _table(text: str) -> tuple[list[dict[str, str]], bool] | None:
         columns = _columns(header)
         if "title" in columns and len(columns) > 1:
             rows = [row for row in csv.reader(io.StringIO(text.lstrip()), delimiter=sign) if any(cell.strip() for cell in row)][1:]
-            tidy = [{what: _told(row[place].strip()) if place < len(row) else "" for what, place in columns.items()} for row in rows]
+            tidy = [{what: _told(row[place][:2000].strip()) if place < len(row) else "" for what, place in columns.items()} for row in rows]
             return tidy, "length" in columns and "ms" in _plain(header[columns["length"]])
     return None
 
