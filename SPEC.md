@@ -1749,4 +1749,4 @@ Wanted by the owner after the first try: open a playlist, click **Put on my phon
 
 **Tested:** 148 checks, two of them new. Clicked through with a pretend phone: a new folder, only the missing songs, two playlists at once, stopping, a phone that goes quiet and wakes up, not connected, an old month, and songs from the download folder. With the real phone only by looking: it finds the two playlists that are there complete, and the others as new.
 
-**Not tested:** sending from the lantern to the real phone. The sending itself is the one that is in use since Dec 30.
+**First real use:** the owner tried it with the real phone, it works well. With that, the lantern tree is in the app.
