@@ -25,7 +25,9 @@ def run(part: str, folder: Path | None, deno: str | None) -> tuple[str, str]:
         python = python.with_name("python.exe")  # the windowless one cannot answer
     question = json.dumps({"part": part, "folder": str(folder) if folder else "", "deno": deno or ""})
     try:
-        answer = subprocess.run([str(python), "-m", "thedownloader.trial", question], capture_output=True, text=True,
+        # -P and a fixed folder: Python must not pick up a file that happens to lie where the app was started.
+        answer = subprocess.run([str(python), "-P", "-m", "thedownloader.trial", question], capture_output=True, text=True,
+                                cwd=Path(__file__).resolve().parents[2],
                                 encoding="utf-8", errors="replace", timeout=_TIMEOUT, stdin=subprocess.DEVNULL,
                                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         result = json.loads(answer.stdout.strip().splitlines()[-1])

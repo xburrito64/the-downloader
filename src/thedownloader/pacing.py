@@ -17,7 +17,7 @@ from collections import deque
 
 HOUR = 3600.0
 FREE_PER_HOUR = 100  # downloads within an hour that never wait
-GAP = 18.0  # seconds from one start to the next after that: 100 + 180 stays under YouTube's 300
+GAP = 20.0  # seconds from one start to the next after that: 100 + 180 an hour, with room below YouTube's 300
 _SPREAD = 4.0  # the gap varies by this much either way
 BLOCK_WAITS = (30 * 60.0, 60 * 60.0)  # the first wait when YouTube blocks, then every further one
 GIVE_UP_AFTER = 6  # blocked this many times in a row (over five hours): stop trying alone

@@ -5,8 +5,9 @@ Two occasions:
 - Routine. Once a day, a version that has been out for a few days is fetched, tried and used.
   The few days let others find its mistakes.
 - Repair. The queue suspects that the engine is broken. First that is checked, because usually it
-  is just the one video. If it is true, the newest version is tried at once, then the one used
-  before, then the makers' own test versions, which often have the repair a few days earlier.
+  is just the one video. If it is true, these are tried in turn: the newest version that has been
+  out for some days, the ones already on this PC, and only then one that is brand new, and last
+  the makers' own test versions, which often have the repair a few days earlier.
 
 Nothing is used that did not pass its trial. Versions come from PyPI, where the installed ones came
 from too, and every file is checked against the checksum given there.
@@ -249,7 +250,10 @@ class Mechanic:
                 tests = []
             earlier = [number for number in dict.fromkeys((state.before.get(part, ""), engine.built_in(part)))
                        if number and number != now and (number == engine.built_in(part) or engine.folder_of(part, number).is_dir())]
-            steps = [*newest, *(Release(part, number, 0, False) for number in earlier), *tests]
+            # Code that nobody else has used for a while comes last, when nothing older helps.
+            settled = [release for release in newest if time.time() - release.uploaded >= SETTLE]
+            fresh = [release for release in newest if release not in settled]
+            steps = [*settled, *(Release(part, number, 0, False) for number in earlier), *fresh, *tests]
             for release in steps:
                 try:
                     verdict = self._pass_trial(release)

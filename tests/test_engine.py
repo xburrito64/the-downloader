@@ -12,7 +12,7 @@ from pathlib import Path
 from unittest import mock
 
 from tests.helpers import FakeProvider, QueueCase, song
-from thedownloader import engine, mechanic, pacing
+from thedownloader import engine, pacing, trial
 from thedownloader.config import Settings
 from thedownloader.errors import NO_MATCH, PRIVATE, REFUSED, REMOVED, SEARCH_FAILED, SLOW_DOWN, suspicious
 from thedownloader.mechanic import DAY, Mechanic, Release, Shelf, Trouble
@@ -187,6 +187,22 @@ class Repair(EngineCase):
         self.assertEqual(self.loaded(), "2026.1.10")
         self.mechanic.look()   # and it is not taken again the same day
         self.assertEqual(engine.version(YT), "2026.1.10")
+
+    def test_what_is_on_this_pc_goes_before_a_brand_new_version(self):
+        self.shelf.add("2026.2.1")
+        self.mechanic.look()
+        self.shelf.add("2026.2.2", days_old=0)
+        self.bad.add("2026.2.1")
+        self.assertEqual(self.mechanic.examine(YT), "repaired")
+        self.assertEqual(engine.version(YT), "2026.1.10")
+        self.assertNotIn("2026.2.2", self.tried)
+
+    def test_the_trial_ignores_files_where_the_app_was_started(self):
+        with mock.patch.object(trial.subprocess, "run") as run:
+            run.return_value.stdout = '{"verdict": "ok", "why": ""}'
+            self.assertEqual(trial.run(YT, None, None), ("ok", ""))
+        self.assertIn("-P", run.call_args.args[0])
+        self.assertTrue((run.call_args.kwargs["cwd"] / "pyproject.toml").is_file())
 
     def test_test_versions_are_the_last_hope(self):
         self.shelf.add("2026.2.1.100.dev0", days_old=0, test=True)
