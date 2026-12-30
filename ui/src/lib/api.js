@@ -55,6 +55,12 @@ export const api = {
   phoneMissing: (phone = "") => call("GET", `/api/to-phone${phone ? `?phone=${encodeURIComponent(phone)}` : ""}`),
   phoneSend: (phone, folders) => call("POST", "/api/to-phone", { phone, folders }),
   phoneStop: () => call("POST", "/api/to-phone/stop"),
+  playlists: () => call("GET", "/api/playlists"),
+  playlist: (id) => call("GET", `/api/playlists/one?id=${encodeURIComponent(id)}`),
+  playlistsLook: () => call("POST", "/api/playlists/look"),
+  playlistsGet: (ids, songs) => call("POST", "/api/playlists/get", { ids, songs }),
+  playlistsHang: (id, up) => call("POST", "/api/playlists/hang", { id, up }),
+  playlistsAdd: (link) => call("POST", "/api/playlists/add", { link }),
   engine: () => call("GET", "/api/engine"),
   engineAction: (action) => call("POST", `/api/engine/${action}`),
   updateCheck: () => call("GET", "/api/update"),
@@ -79,7 +85,7 @@ export function openEvents(handlers) {
     if (opened) handlers.reconnected?.();
     opened = true;
   };
-  for (const type of ["job", "progress", "spotify", "notice", "pace", "engine", "library", "phone"]) {
+  for (const type of ["job", "progress", "spotify", "notice", "pace", "engine", "library", "phone", "playlists"]) {
     source.addEventListener(type, (event) => handlers[type]?.(JSON.parse(event.data)));
   }
   return source;

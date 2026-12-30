@@ -43,7 +43,7 @@ class Playlists:
     def start(self) -> None:
         """One quiet look after the app opened."""
         if self._ready() and time.time() - self._store.lists_seen_at() > LOOK_AGAIN_AFTER:
-            self.look(self.start_delay, quiet=True)
+            self.look(self.start_delay)
 
     def close(self) -> None:
         self._closing.set()
@@ -57,16 +57,16 @@ class Playlists:
     def _ready(self) -> bool:
         return bool(spotify_auth.is_logged_in() or any(row["provider"] == "youtube" for row in self._store.lists()))
 
-    def look(self, delay: float = 0.0, quiet: bool = False) -> bool:
+    def look(self, delay: float = 0.0) -> bool:
         """Look for new songs in the background. False when it is doing that already."""
         with self._lock:
             if self.looking or self._closing.is_set():
                 return False
-            self._looker = threading.Thread(target=self._look, args=(delay, quiet), name="playlists", daemon=True)
+            self._looker = threading.Thread(target=self._look, args=(delay,), name="playlists", daemon=True)
             self._looker.start()
             return True
 
-    def _look(self, delay: float, quiet: bool) -> None:
+    def _look(self, delay: float) -> None:
         if self._closing.wait(delay):
             return
         self._tell(looking=True)
@@ -77,7 +77,7 @@ class Playlists:
                 mine = self._state.provider("spotify").my_lists()
                 self._store.save_lists("spotify", mine)
                 self._tell(looking=True)
-            on_tree = self._on_tree()
+            on_tree, failed = self._on_tree(), 0
             for row in self._store.lists():
                 if not on_tree(row) or (row["read_as"] == row["snapshot"] and row["provider"] == "spotify"):
                     continue
@@ -85,12 +85,15 @@ class Playlists:
                     return
                 try:
                     self._read(row)
+                    failed = 0
                 except ProviderError:
-                    if row["provider"] == "spotify":
-                        raise  # no internet, or Spotify asks for a break: the others would fail the same way
+                    failed += 1
+                    if failed > 1:
+                        raise  # two in a row: no internet, or Spotify asks for a break
+                    continue
                 self._tell(looking=True, card=self.card(self._store.list_of(row["provider"], row["source_id"])))
         except ProviderError as exc:
-            self.problem = "" if quiet and "log in" not in str(exc) else str(exc)
+            self.problem = str(exc)
         finally:
             if not self._closing.is_set():
                 self._looker = None  # from here on it is over, also for whoever asks because of this event

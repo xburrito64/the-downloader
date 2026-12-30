@@ -89,8 +89,8 @@ These apply to every milestone.
 **v2 (later, if wanted)**
 
 - Reading public Spotify playlists from other people (would need a separate method that reads Spotify's public pages and can break).
-- Downloading my Spotify "Liked Songs".
-- Sync a Spotify playlist: re-check it and only download new tracks.
+- ~~Downloading my Spotify "Liked Songs".~~ Built, see "The lantern tree" below.
+- ~~Sync a Spotify playlist: re-check it and only download new tracks.~~ Built, see "The lantern tree" below.
 - Lyrics embedding.
 - Built-in player for downloaded files.
 - Theme options and a more customised look.
@@ -99,9 +99,10 @@ These apply to every milestone.
 ## 6. Screens
 
 1. **Home / Download**: big link box, detected-type chip, preview card(s), format and quality picker, Download button.
-2. **Queue**: active and waiting items with cover, progress bar, speed, and pause/cancel/retry buttons.
-3. **Library / History**: grid or list of finished downloads with cover art, search, and an "open folder" button.
-4. **Settings**: output folder, naming template, default format and quality, parallel downloads, Spotify login, ffmpeg and Deno check, yt-dlp version.
+2. **Playlists** (added Dec 30, 2026): my own playlists as lanterns in a big tree, what is new in each, and getting only that.
+3. **Queue**: active and waiting items with cover, progress bar, speed, and pause/cancel/retry buttons.
+4. **Library / History**: grid or list of finished downloads with cover art, search, and an "open folder" button.
+5. **Settings**: output folder, naming template, default format and quality, parallel downloads, Spotify login, ffmpeg and Deno check, yt-dlp version.
 
 ## 7. Look and feel
 
@@ -1699,3 +1700,37 @@ A button in the Library, and after **Put away**, that sends the songs the phone 
 **Changing a folder's name works on a real phone.** The owner updated the month of the folder with 343 songs from the app. Windows only refuses to delete there, not to rename.
 
 **Not tested:** making a new folder on a real phone, and whether Windows really hands over later what was on the way when the phone went quiet.
+
+### Dec 30, 2026: The lantern tree (Playlists)
+
+A new page with my own playlists, so nothing has to be pasted any more. Each one says how much of it is here and how much is new, and one click gets only the new songs.
+
+**How it was chosen.** Four versions to click through, with made-up playlists: a big tree, a mushroom village, firefly lanterns, and then the lantern tree. The owner liked the clarity of the lanterns and the tree as a place, but not its brown sign: everything was too brown. So the last one joins the two: evening, blue and green, and no sign.
+
+**The place**
+- A playlist that is on this PC is a lantern in the tree. Its light says how much of it is here, and each new song is a firefly around it (twelve at most, the number says the rest). A song that arrives flies into its lantern.
+- A squirrel, an owl or a fox sits above every lantern with something new. The mushroom's basket climbs along the trunk and can be dragged. The mushrooms that grew for finished downloads stand in the grass.
+- **Playlists that are not on this PC wait unlit between the roots.** The owner has over 100 playlists but only about 20 of them here, so the tree holds only those. Getting songs hangs a playlist up in the tree.
+- **The search finds all of them,** wherever they are, also without accents (Ctrl+F, Enter opens the first). While searching, only what fits hangs in the tree.
+- A click shows a lantern up close, with its new songs beside it. Each can be left out.
+
+**What was decided**
+- **Which playlists:** my own, those I work on with others, and Liked Songs. Not those of other people: Spotify does not give their songs to the app. A YouTube playlist moves in with its link.
+- **When it looks:** once when the app opens (not again within half an hour), and on "Look again". It only shows the number. Nothing is downloaded without a click, and nothing is ever deleted.
+- **"New" is what is missing in the playlist's folder,** in the download folder or the music folder. Songs that are on the phone count as here. A song that is only in another playlist's folder is copied.
+- **What is not picked is left out:** it is not new again next time, but can still be picked in the lantern. A song that could not be downloaded is not new for ever either; the page points to the Library.
+- **A song that left the playlist** keeps its file. The lantern only says so.
+- **Off the tree:** a playlist can be taken down to the roots. Its songs stay where they are.
+
+**How it works** (`playlists.py`, table `lists`)
+- Spotify's list has a mark for each playlist that changes whenever the playlist does. Only playlists in the tree whose mark changed are read again. For those between the roots only the name and the number are known, until one is opened. Liked Songs has no such mark: their number and the newest song do the same job, and usually only the top is read.
+- One playlist that cannot be read is skipped. Two in a row mean no internet or a break Spotify asks for: then it stops, says so, and keeps what is known.
+- Everything is drawn in code (`lanternArt.js`), at three screen pixels per art pixel like the forest. At rest a few fireflies move together every few seconds and then nothing does, which makes the page as light as Home.
+
+**The Spotify login**
+- Liked Songs need one new login, because the old one only covers playlists. Until then their lantern says so and offers it. Everything else works with the old login.
+- Spotify ends every login after six months, however much it is used. The app now notes when a login was made, shows its end in Settings, and says so two weeks before. For a login from before this version the end is not known.
+
+**Tested:** 146 checks, 14 of them new, with a pretend Spotify that answers in pages like the real one. The page was clicked through in the real app with 154 made-up playlists, in 900 x 620, 1104 x 720 and 1920 x 1040, also with an old login, one that ends soon, and nothing set up. With 5,000 songs in 20 playlists it counts everything in half a second.
+
+**Not tested:** the real Spotify with this page. That is the owner's first try.

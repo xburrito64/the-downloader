@@ -2,9 +2,10 @@
   import { onMount } from "svelte";
   import { windowApi } from "./lib/api.js";
   import mascot from "./art/mascot.png";
-  import { clock, HOLDS } from "./lib/format.js";
-  import { activeCount, app, countPhone, countPutAway, failedCount, start } from "./lib/state.svelte.js";
+  import { clock, day, HOLDS } from "./lib/format.js";
+  import { activeCount, app, countPhone, countPutAway, failedCount, newSongs, start } from "./lib/state.svelte.js";
   import Home from "./screens/Home.svelte";
+  import Playlists from "./screens/Playlists.svelte";
   import Queue from "./screens/Queue.svelte";
   import Library from "./screens/Library.svelte";
   import Settings from "./screens/Settings.svelte";
@@ -15,6 +16,7 @@
 
   const tabs = [
     { id: "home", name: "Home", icon: "M12 3 3 11h3v9h5v-6h2v6h5v-9h3z" },
+    { id: "playlists", name: "Playlists", icon: "M4 4h12v3H4zM4 9h12v3H4zM4 14h7v3H4zM18 9h4v3h-2v6a3 3 0 1 1-2-2.800z" },
     { id: "queue", name: "Queue", icon: "M11 3h2v10h4l-5 6-5-6h4zM4 20h16v2H4z" },
     { id: "library", name: "Library", icon: "M3 4h8v8H3zM13 4h8v8h-8zM3 14h8v6H3zM13 14h8v6h-8z" },
     { id: "settings", name: "Settings", icon: "M10 2h4v3l2 1 2-2 3 3-2 2 1 2h3v4h-3l-1 2 2 2-3 3-2-2-2 1v3h-4v-3l-2-1-2 2-3-3 2-2-1-2H2v-4h3l1-2-2-2 3-3 2 2 2-1zM12 9a3 3 0 100 6 3 3 0 000-6z" },
@@ -27,6 +29,7 @@
   const mending = $derived(app.pace.hold === "repair");   // the engine is being checked: the mushrooms get their hammers
   const asleep = $derived(Boolean(app.pace.hold) && !mending);   // the queue is waiting, so the forest naps until it carries on
   const missing = $derived((app.status?.checks ?? []).filter((check) => !check.ok && check.required));
+  const loginEnds = $derived(app.status?.spotify_login_ends ?? 0);   // Spotify ends every login after six months
   const ytdlp = $derived((app.status?.checks ?? []).find((check) => check.name === "yt-dlp")?.detail.split("  ")[0] ?? "");
 
   // The finish moment, part 1: the mascot hops and puffs out spores. Part 2 is the mushrooms below, part 3 the stamp on the row.
@@ -195,7 +198,7 @@
 </script>
 
 <div class="window">
-  <div class="forest" aria-hidden="true"><div class="dusk" class:asleep></div></div>
+  <div class="forest" aria-hidden="true"><div class="dusk" class:asleep class:evening={app.screen === "playlists"}></div></div>
   <header class="titlebar pywebview-drag-region" ondblclick={inWindow ? toggleMaximize : null} role="presentation">
     <!-- the mascot: a 16 by 16 pixel mushroom, drawn by design/make_mascots.py -->
     <span class="puff" class:asleep>
@@ -227,7 +230,7 @@
           <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d={tab.icon}/></svg>
           {tab.name}
           <!-- Queue: how many are still to go, or else (in red) how many didn't download -->
-          <span class="count" class:bad={tab.id === "queue" && !waiting && failed}>{tab.id === "queue" ? (waiting || failed || "") : tab.id === "settings" && missing.length ? "!" : ""}</span>
+          <span class="count" class:bad={tab.id === "queue" && !waiting && failed}>{tab.id === "playlists" ? newSongs() || "" : tab.id === "queue" ? (waiting || failed || "") : tab.id === "settings" && missing.length ? "!" : ""}</span>
         </button>
       {/each}
     </nav>
@@ -238,7 +241,7 @@
            The floor is a strip of its own at the bottom of every screen, where no content goes, so the
            mushrooms are always in plain view. They stand on the picture's dirt path, 60 to 75 screen
            pixels above the window's bottom edge, and wander along it. -->
-      <div class="floor" class:asleep aria-hidden="true" bind:this={floorEl}>
+      <div class="floor" class:asleep hidden={app.screen === "playlists"} aria-hidden="true" bind:this={floorEl}>
         {#each app.sprouts as sprout (sprout.id)}
           <div class="walker" style:left="{sprout.left}%" style:bottom="{60 + sprout.lift - footHeight}px" data-range={sprout.range}>
             <div class="mush"><img class="sprout" src={mascot} alt="" draggable="false"><svg class="disc" viewBox="0 0 10 10" fill={["var(--accent)", "var(--sky)", "var(--good)", "var(--handle)"][sprout.id % 4]}><path d="M0 0h10v10H0z"/><path fill="var(--edge)" d="M3 2h4v1h1v4H7v1H3V7H2V3h1z"/><path d="M4 4h2v2H4z"/><path fill="var(--ink)" d="M0 0h10v1H0z"/></svg></div>
@@ -253,6 +256,8 @@
         <div class="screen"></div>
       {:else if app.screen === "home"}
         <Home />
+      {:else if app.screen === "playlists"}
+        <Playlists />
       {:else if app.screen === "queue"}
         <Queue />
       {:else if app.screen === "library"}
@@ -272,6 +277,8 @@
         {mending ? "The queue waits a moment." : app.pace.until ? `The queue carries on at about ${clock(app.pace.until)}.` : "The queue carries on once it is back."}
       {:else if missing.length}
         <b class="problem">{missing.map((check) => check.name).join(" and ")} {missing.length === 1 ? "is" : "are"} missing.</b> Open Settings to see how to fix it.
+      {:else if loginEnds && loginEnds * 1000 - Date.now() < 14 * 86400_000}
+        <b>Your Spotify login ends on {day(loginEnds)}.</b> Log in again in Settings, and it lasts another six months.
       {:else if app.status}
         <b class="good">Ready.</b> {waiting ? `${waiting} in the queue.` : "Everything it needs is installed."}
       {/if}
@@ -306,6 +313,7 @@
   /* While the queue has to wait, dusk falls over the forest. It fades in once and then stands still. */
   .dusk { position: absolute; inset: 0; background: linear-gradient(to bottom, var(--dusk), var(--dusk-low)); opacity: 0; transition: opacity 2.4s ease-in-out; }
   .dusk.asleep { opacity: 1; }
+  .dusk.evening { opacity: 1; background: linear-gradient(to bottom, var(--evening), var(--evening-low)); transition-duration: 900ms; }
   .window::after { /* still scanlines: an overlay, never an animation */
     content: ""; position: absolute; inset: 0; pointer-events: none; z-index: 5;
     background: repeating-linear-gradient(to bottom, var(--scan) 0 1px, transparent 1px 4px);
@@ -336,6 +344,7 @@
   /* Behind a screen: the veil that keeps text readable, then the screen itself. The veil stops above the floor strip,
      so the forest floor shows plainly there. In front of everything: the floor with its mushrooms. */
   main { position: relative; }
+  main:has(> :global(.place)) .veil { display: none; }   /* the lantern tree is a place of its own */
   .veil {
     position: absolute; inset: 0;
     background: linear-gradient(to bottom, var(--veil) calc(100% - var(--floor) - 30px), transparent calc(100% - var(--floor) + 10px));

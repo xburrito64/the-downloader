@@ -19,6 +19,8 @@ export const app = $state({
   phoneOpen: false,    // its window
   // How the sending goes. late: handed over, but not arrived yet.
   sending: { state: "", phone: "", sent: 0, total: 0, title: "", late: 0, problem: "", stayed: [], renamed: [], kept: [] },
+  // My playlists, as the lantern tree shows them, and how the last look for new songs went.
+  lists: { lists: [], loaded: false, looking: false, problem: "", logged_in: true, may_liked: true, login_ends: 0 },
   matchFor: null,      // the Spotify download whose "Pick another match" window is open
   update: null,        // what the last look at GitHub found: { behind, changes, can_update, reason, ... }
   updateChecking: false,
@@ -91,6 +93,11 @@ export function putJob(job, kept = false) {
   if (job.status !== "running" && progress[job.id]) progress[job.id] = { ...progress[job.id], speed: 0, stage: "waiting" };
   if (!ACTIVE.includes(job.status)) {
     delete progress[job.id];
+    if (before && before !== job.status) {
+      const list = app.lists.lists.find((card) => card.up && card.provider === job.provider && card.title === job.group);
+      if (list) for (const tell of ended) tell(job, list.id);
+      touchLists();
+    }
     if (before !== job.status && (job.status === "done" || job.status === "failed")) app.historyVersion++;
   }
 }
@@ -163,6 +170,43 @@ export async function countPhone() {
   if (app.phone?.now.state === "sending") app.sending = app.phone.now;   // the window was opened anew meanwhile
 }
 
+// ---- my playlists
+
+/** Who wants to know when a download of a playlist ends: called with the download and the playlist's ID. */
+export const ended = new Set();
+/** What the tree remembers while another screen is open. */
+export const treeMemory = { visited: false, scroll: 0, search: "" };
+
+export async function loadLists() {
+  const fresh = await api.playlists().catch(() => null);
+  if (fresh) app.lists = { ...fresh, loaded: true };
+}
+
+let listsTimer = 0;
+/** Something changed that the playlists depend on. Asked again a moment later, once for many songs. */
+export function touchLists() {
+  clearTimeout(listsTimer);
+  listsTimer = setTimeout(loadLists, 2000);
+}
+
+export function newSongs() {
+  let count = 0;
+  for (const card of app.lists.lists) if (card.up) count += card.new;
+  return count;
+}
+
+/** Opens Spotify's own login page in the browser. */
+export async function login() {
+  if (!app.settings?.spotify_client_id) {
+    app.screen = "settings";
+    return;
+  }
+  if (await attempt(api.spotifyLogin)) {
+    app.status.spotify_login_state = "waiting";
+    notify("Your browser opened. Log in to Spotify there, then come back.");
+  }
+}
+
 function applyMotion() {
   document.documentElement.classList.toggle("calm", Boolean(app.settings?.reduce_motion));
 }
@@ -202,16 +246,25 @@ export async function start() {
       else if (event.sent) notify(`${event.sent === 1 ? "1 song has" : `${event.sent} songs have`} arrived on your phone.`, "good");
       else if (event.renamed.length) notify("The month is up to date on your phone.", "good");
     },
-    library: () => app.historyVersion++,   // songs were found, moved or put away
+    playlists: (event) => {
+      if (event.card) {
+        const at = app.lists.lists.findIndex((card) => card.id === event.card.id);
+        if (at >= 0) app.lists.lists[at] = event.card;
+        app.lists.looking = event.looking;
+      } else loadLists();
+    },
+    library: () => (touchLists(), app.historyVersion++),   // songs were found, moved or put away
     progress: (event) => (progress[event.id] = event),
     notice: (event) => notify(event.text, event.kind || "info"),   // something the engine wants said, such as a paused queue
     spotify: (event) => {
       refreshStatus();
+      loadLists();
       if (event.logged_in) notify("Logged in to Spotify.", "good");
       else if (event.state !== "idle" && event.state !== "waiting") notify(event.state, "problem");
     },
     reconnected: () => attempt(reloadQueue),
   });
+  loadLists();
   // One quiet look for a new version, a little after start so it never slows the opening down.
   setTimeout(() => checkForUpdate(true), 8000);
 }

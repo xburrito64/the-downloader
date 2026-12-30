@@ -144,8 +144,8 @@ def main() -> None:
     print(out)
 
 
-def save_chosen(name: str, scale: int = 8) -> None:
-    """The chosen mascot on its own, with a see-through background, for the window.
+def save_chosen(name: str, scale: int = 8, file: str = "") -> None:
+    """The chosen mascot (or somebody else who lives in the app) on its own, with a see-through background, for the window.
 
     Saved already enlarged (8 times, so 128 by 128) with hard pixel edges. The window shows
     it at 32 pixels with normal smoothing: at rest each art pixel lands exactly on 2 by 2
@@ -165,12 +165,14 @@ def save_chosen(name: str, scale: int = 8) -> None:
     def chunk(kind: bytes, body: bytes) -> bytes:
         return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body))
 
-    out = Path(__file__).resolve().parents[1] / "ui" / "src" / "art" / "mascot.png"
+    out = Path(__file__).resolve().parents[1] / "ui" / "src" / "art" / (file or f"{name}.png")
     out.write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", size, size, 8, 6, 0, 0, 0))
                     + chunk(b"IDAT", zlib.compress(data, 9)) + chunk(b"IEND", b""))
     print(out)
 
 
 if __name__ == "__main__":
-    save_chosen("mushroom")   # chosen by the owner, Nov 17, 2026
+    for neighbour in ("squirrel", "owl", "fox"):   # they sit in the lantern tree (Playlists)
+        save_chosen(neighbour)
+    save_chosen("mushroom", file="mascot.png")   # chosen by the owner, Nov 17, 2026
     main()

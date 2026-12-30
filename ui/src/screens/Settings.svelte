@@ -223,8 +223,10 @@
       </div>
       <div class="line wrap">
         {#if app.status?.spotify_logged_in}
-          <b class="ok">Logged in.</b>
+          <b class="ok">Logged in{app.status.spotify_login_ends ? ` until ${day(app.status.spotify_login_ends)}` : ""}.</b>
+          <button class="key" onclick={login} disabled={loginWaiting}>{loginWaiting ? "Waiting for the browser" : "Log in again"}</button>
           <button class="key" onclick={logout}>Log out</button>
+          <span class="hint">Spotify ends every login after six months. Logging in again starts them anew.</span>
         {:else}
           <button class="key" onclick={login} disabled={loginWaiting || !draft.spotify_client_id.trim()}>{loginWaiting ? "Waiting for the browser" : "Log in to Spotify"}</button>
           {#if spotify && !spotify.ok}<span class="hint">{spotify.fix}</span>{/if}

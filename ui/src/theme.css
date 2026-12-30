@@ -27,6 +27,7 @@
   --veil: rgba(6, 52, 32, .8);          /* over the forest behind a screen, so text stays readable */
   --veil-thin: rgba(6, 52, 32, .15);    /* the same on an empty screen, where the forest is the picture */
   --dusk: rgba(10, 14, 58, .66); --dusk-low: rgba(16, 14, 62, .42);   /* over the forest while the queue has to wait */
+  --evening: rgba(10, 14, 58, .8); --evening-low: rgba(16, 14, 62, .5);   /* over the forest behind the lantern tree */
   --grass: #1d7a45;                     /* tufts at the foot of a sign, the picture's own grass colour */
   --wood: #5c3520; --wood-lit: #7d4a2a; --wood-dark: #27140c; --handle: #d9a066;  /* signs */
 
