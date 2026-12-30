@@ -331,6 +331,14 @@ class Collection:
             self._store.change_files([], [_row(song)])
             self._sort()
 
+    def on_the_phone(self, song: Song, path: Path) -> None:
+        """A song from this PC has arrived on the phone. What is known about it is true there too."""
+        with self._lock:
+            copy = replace(song, path=str(path), place="phone", cloud=False)
+            self._songs[os.path.normcase(copy.path)] = copy
+            self._store.change_files([], [_row(copy)])
+            self._sort()
+
     def moved(self, moves: list[tuple[str, str]]) -> None:
         with self._lock:
             news = []

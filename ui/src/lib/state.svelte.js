@@ -15,6 +15,10 @@ export const app = $state({
   putAway: null,       // what waits in the download folder to be put away: { music, groups, count, undo }
   putAwayOpen: false,  // its window
   carrying: 0,         // goes up when songs were put away: the mushrooms carry them home
+  phone: null,         // what the connected phone is missing: { phones, phone, shelves, count }
+  phoneOpen: false,    // its window
+  // How the sending goes. late: handed over, but not arrived yet.
+  sending: { state: "", phone: "", sent: 0, total: 0, title: "", late: 0, problem: "", stayed: [] },
   matchFor: null,      // the Spotify download whose "Pick another match" window is open
   update: null,        // what the last look at GitHub found: { behind, changes, can_update, reason, ... }
   updateChecking: false,
@@ -152,6 +156,13 @@ export async function countPutAway() {
   app.putAway = await api.putAwayWaiting().catch(() => app.putAway);
 }
 
+/** Look which phone is connected and how many songs it is missing. Quiet: it is only for the button. */
+export async function countPhone() {
+  if (!app.settings?.music_dir || app.sending.state === "sending") return;
+  app.phone = await api.phoneMissing().catch(() => app.phone);
+  if (app.phone?.now.state === "sending") app.sending = app.phone.now;   // the window was opened anew meanwhile
+}
+
 function applyMotion() {
   document.documentElement.classList.toggle("calm", Boolean(app.settings?.reduce_motion));
 }
@@ -182,6 +193,13 @@ export async function start() {
     engine: () => {
       app.engineVersion++;
       attempt(refreshStatus);   // the status bar shows the version
+    },
+    phone: (event) => {
+      const before = app.sending.state;
+      app.sending = event;
+      if (before !== "sending" || event.state !== "done" || app.phoneOpen) return;   // its window says it already
+      if (event.problem) notify("The phone went quiet, not every song has arrived. Look in the Library, under To the phone.", "problem");
+      else if (event.sent) notify(`${event.sent === 1 ? "1 song has" : `${event.sent} songs have`} arrived on your phone.`, "good");
     },
     library: () => app.historyVersion++,   // songs were found, moved or put away
     progress: (event) => (progress[event.id] = event),

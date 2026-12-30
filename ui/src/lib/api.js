@@ -52,6 +52,9 @@ export const api = {
   putAwayWaiting: () => call("GET", "/api/put-away"),
   putAway: (folders) => call("POST", "/api/put-away", { folders }),
   putAwayUndo: () => call("POST", "/api/put-away/undo"),
+  phoneMissing: (phone = "") => call("GET", `/api/to-phone${phone ? `?phone=${encodeURIComponent(phone)}` : ""}`),
+  phoneSend: (phone, folders) => call("POST", "/api/to-phone", { phone, folders }),
+  phoneStop: () => call("POST", "/api/to-phone/stop"),
   engine: () => call("GET", "/api/engine"),
   engineAction: (action) => call("POST", `/api/engine/${action}`),
   updateCheck: () => call("GET", "/api/update"),
@@ -76,7 +79,7 @@ export function openEvents(handlers) {
     if (opened) handlers.reconnected?.();
     opened = true;
   };
-  for (const type of ["job", "progress", "spotify", "notice", "pace", "engine", "library"]) {
+  for (const type of ["job", "progress", "spotify", "notice", "pace", "engine", "library", "phone"]) {
     source.addEventListener(type, (event) => handlers[type]?.(JSON.parse(event.data)));
   }
   return source;

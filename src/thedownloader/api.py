@@ -35,6 +35,7 @@ from .providers import soundcloud
 from .providers.base import ProviderError, Resolved
 from .providers.youtube import LOGIN_SOURCES, test_login
 from .putaway import NoMusicFolder, PutAway
+from .tophone import NoPhone, ToPhone
 from .queue import DownloadQueue
 from .store import ACTIVE, Store
 
@@ -146,6 +147,7 @@ class AppState:
         self.collection = Collection(store, settings, self.hub.publish)
         self.queue.collection = self.collection
         self.put_away = PutAway(store, settings, self.collection, self.hub.publish)
+        self.to_phone = ToPhone(self.collection, self.hub.publish)
         self.mechanic = None  # keeps the engine new; missing in most tests
         self._resolved: OrderedDict[int, tuple[str, Resolved]] = OrderedDict()
         self._next_resolve_id = 1
@@ -562,6 +564,33 @@ def create_app(state: AppState) -> Starlette:
     def put_away_undo(_request: Request, _body: dict):
         return state.put_away.undo()
 
+    # ---- to the phone ----------------------------------------------------
+
+    def phone_missing(request: Request, _body: dict):
+        phones = state.to_phone.phones() if state.settings.music_dir else {}
+        wanted = request.query_params.get("phone", "")
+        name = wanted if wanted in phones else next(iter(phones), "")
+        shelves = state.to_phone.missing(phones[name]) if name else []
+        return {"phones": list(phones), "phone": name, "now": state.to_phone.now,
+                "shelves": [{key: shelf[key] for key in ("title", "to", "new", "count", "there", "cloud", "late")} for shelf in shelves],
+                # Folders the phone does not have are most likely not wanted there, so they do not count as waiting.
+                "count": sum(shelf["count"] for shelf in shelves if not shelf["new"]),
+                "late": sum(shelf["late"] for shelf in shelves)}
+
+    def phone_send(_request: Request, body: dict):
+        chosen, phone = body.get("folders"), body.get("phone")
+        if not isinstance(phone, str) or not isinstance(chosen, list) or not all(isinstance(folder, str) for folder in chosen):
+            raise ApiError(422, "Choose what to send.")
+        try:
+            state.to_phone.send(phone, chosen)  # only folders it lists itself; anything else is ignored
+        except (NoPhone, NoMusicFolder) as exc:
+            raise ApiError(422, str(exc)) from None
+        return state.to_phone.now
+
+    def phone_stop(_request: Request, _body: dict):
+        state.to_phone.stop()
+        return state.to_phone.now
+
     def job_matches(request: Request, _body: dict):
         """Other YouTube Music recordings for a Spotify song in the queue or the history."""
         job = state.store.get(request.path_params["job_id"])
@@ -726,6 +755,7 @@ def create_app(state: AppState) -> Starlette:
         yield
         if state.mechanic is not None:
             state.mechanic.close()
+        state.to_phone.close()
         state.collection.close()
         # Running downloads go back to the queue and continue at the next start.
         await run_in_threadpool(state.queue.close)
@@ -752,6 +782,9 @@ def create_app(state: AppState) -> Starlette:
         route("/api/put-away", "GET", put_away_waiting),
         route("/api/put-away", "POST", put_away_go, with_body=True),
         route("/api/put-away/undo", "POST", put_away_undo),
+        route("/api/to-phone", "GET", phone_missing),
+        route("/api/to-phone", "POST", phone_send, with_body=True),
+        route("/api/to-phone/stop", "POST", phone_stop),
         route("/api/engine", "GET", get_engine),
         route("/api/engine/{action}", "POST", engine_action),
         route("/api/update", "GET", update_check),

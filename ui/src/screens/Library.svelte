@@ -1,6 +1,6 @@
 <script>
   import { api, windowApi } from "../lib/api.js";
-  import { app, attempt, notify, saveSettings } from "../lib/state.svelte.js";
+  import { app, attempt, countPhone, notify, saveSettings } from "../lib/state.svelte.js";
   import JobRow from "../lib/JobRow.svelte";
   import VirtualGrid from "../lib/VirtualGrid.svelte";
 
@@ -56,6 +56,9 @@
     if (folder && (await attempt(() => saveSettings({ music_dir: folder })))) notify("Looking through your music folder.", "good");
   }
 
+  // The phone comes and goes while the app is open.
+  $effect(() => { countPhone(); });
+
   // Reload when the search text settles, and whenever a download finishes.
   let timer = 0;
   $effect(() => {
@@ -79,6 +82,9 @@
     <h1>Library</h1>
     {#if app.putAway?.count}<button class="key put" onclick={() => (app.putAwayOpen = true)}
       title="Move finished songs into your music folder">Put away {app.putAway.count}</button>{/if}
+    {#if app.sending.state === "sending"}<button class="key" onclick={() => (app.phoneOpen = true)}>Sending {app.sending.sent} of {app.sending.total}</button>
+    {:else if app.phone?.phones.length}<button class="key" class:put={app.phone.count} onclick={() => (app.phoneOpen = true)}
+      title="Send songs from your music folder to {app.phone.phone}">To the phone {app.phone.count || ""}</button>{/if}
     <input class="well find" type="search" placeholder="Search title or artist" aria-label="Search the library" spellcheck="false" bind:value={search}>
   </div>
 
@@ -125,6 +131,8 @@
     </p>
   {/if}
 </div>
+
+<svelte:window onfocus={countPhone} />
 
 <style>
   .find { width: 300px; }

@@ -48,6 +48,12 @@ def with_this_month(name: str, now: time.struct_time | None = None) -> str:
     return f"{before}{full if len(month) > 3 else full[:3]}{space}{now.tm_year}{after}"
 
 
+def without_month(name: str) -> str:
+    """"Calm [Nov 2026]" is "Calm", so a folder is recognised when its month changed."""
+    found = _DATED.match(name)
+    return found.group(1)[:-2] if found else name
+
+
 class NoMusicFolder(Exception):
     def __init__(self) -> None:
         super().__init__("Choose your music folder in Settings first.")

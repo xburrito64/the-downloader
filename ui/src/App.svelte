@@ -3,13 +3,15 @@
   import { windowApi } from "./lib/api.js";
   import mascot from "./art/mascot.png";
   import { clock, HOLDS } from "./lib/format.js";
-  import { activeCount, app, countPutAway, failedCount, start } from "./lib/state.svelte.js";
+  import { activeCount, app, countPhone, countPutAway, failedCount, start } from "./lib/state.svelte.js";
   import Home from "./screens/Home.svelte";
   import Queue from "./screens/Queue.svelte";
   import Library from "./screens/Library.svelte";
   import Settings from "./screens/Settings.svelte";
   import MatchPicker from "./lib/MatchPicker.svelte";
   import PutAway from "./lib/PutAway.svelte";
+  import ToPhone from "./lib/ToPhone.svelte";
+  import FloorPhone from "./lib/FloorPhone.svelte";
 
   const tabs = [
     { id: "home", name: "Home", icon: "M12 3 3 11h3v9h5v-6h2v6h5v-9h3z" },
@@ -96,7 +98,7 @@
   $effect(() => {
     app.historyVersion;
     app.settings?.music_dir;
-    const timer = setTimeout(countPutAway, 700);
+    const timer = setTimeout(() => { countPutAway(); countPhone(); }, 700);
     return () => clearTimeout(timer);
   });
 
@@ -243,6 +245,7 @@
             <b class="z">z</b><b class="hammer"></b>
           </div>
         {/each}
+        <FloorPhone floor={floorEl} bottom={62 - footHeight} />
       </div>
       {#if app.loadError}
         <div class="screen"><p class="empty"><strong>The app could not start.</strong>{app.loadError}</p></div>
@@ -285,6 +288,7 @@
   {/if}
 
   {#if app.putAwayOpen}<PutAway />{/if}
+  {#if app.phoneOpen}<ToPhone />{/if}
 
   {#if inWindow && !maximized}
     <div class="grip" onpointerdown={gripDown} onpointermove={gripMove} onpointerup={gripUp} onpointercancel={gripUp} aria-hidden="true"></div>

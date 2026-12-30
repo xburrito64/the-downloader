@@ -1,0 +1,248 @@
+"""To the phone: send the songs that are not there yet from the music folder to the phone, without a cable.
+
+Windows shows the phone as a folder (%USERPROFILE%\\CrossDevice\\<phone>\\storage\\Music). A file written there is
+taken over by Windows at once and handed to the phone a moment later. So a file that was written has not
+arrived yet; Windows marks it once it has.
+
+Nothing on the phone is ever changed, replaced or deleted. Deleting is not even possible: Windows lets only the
+Explorer do it, and warns the owner when a program tries. So what was sent cannot be taken back by the app:
+
+- What would be sent is shown before, and only that is sent.
+- A song is read completely before its file is made on the phone, so no half song is left there.
+- Only a few songs are on the way at once. When the phone stops answering, the rest is not sent.
+"""
+
+import ctypes
+import os
+import shutil
+import threading
+import time
+from collections.abc import Callable
+from pathlib import Path
+
+from .collection import Collection, Song, _key, _list
+from .putaway import NoMusicFolder, without_month
+
+AT_ONCE = 3  # songs that are handed over but have not arrived yet
+PATIENCE = 60.0  # seconds without any song arriving before the phone counts as away
+_LOOK = 0.25
+_ROOM = 200 * 1024 * 1024  # bytes that must stay free on this PC, which every song passes through
+
+
+class NoPhone(Exception):
+    def __init__(self) -> None:
+        super().__init__("The phone is not connected. Turn it on, and check that it shows up in the Explorer.")
+
+
+class ToPhone:
+    def __init__(self, collection: Collection, tell: Callable[[dict], None] | None = None) -> None:
+        self._collection = collection
+        self._tell = tell or (lambda event: None)
+        self.connected: Callable[[Path], bool] = is_connected
+        self.arrived: Callable[[Path], bool] = has_arrived
+        self._lock = threading.Lock()
+        self._stop = threading.Event()
+        self._thread: threading.Thread | None = None
+        # state: "" (nothing was sent yet), "sending" or "done". late: handed over, but not arrived.
+        self.now = {"state": "", "phone": "", "sent": 0, "total": 0, "title": "", "late": 0, "problem": "", "stayed": []}
+
+    # ---- looking -------------------------------------------------------------
+
+    def phones(self) -> dict[str, Path]:
+        """The phones that are connected, by name. Windows also keeps the empty folders of earlier ones."""
+        return {folder.parent.parent.name: folder for folder in self._collection.phones() if self.connected(folder)}
+
+    def missing(self, phone: Path) -> list[dict]:
+        """The playlist folders of the music folder, and what of each is not on the phone:
+        {"title", "to", "new", "files", "count", "there", "cloud", "late"}.
+
+        new: the phone has no folder for it yet. cloud: how many have to come out of the cloud first.
+        late: how many were handed over but have not arrived; Windows still has them.
+        A folder is the same one when only the month in its name differs. It keeps its name on the phone."""
+        music = self._collection.music
+        if music is None or not music.is_dir():
+            return []
+        self._collection.refresh(force=True)
+        there = _list(phone, "phone")
+        if there is None:
+            return []
+        numbers = {os.path.normcase(song.path): song.isrc for song in self._collection.songs("phone")}
+        on_phone: dict[str, list[Song]] = {}
+        for song in there.values():
+            on_phone.setdefault(Path(os.path.relpath(song.path, phone)).parts[0], []).append(song)
+        with os.scandir(phone) as entries:
+            for entry in entries:
+                if entry.is_dir():
+                    on_phone.setdefault(entry.name, [])
+        shelves: dict[str, list[Song]] = {}
+        for song in self._collection.songs("music"):
+            inside = Path(os.path.relpath(song.path, music)).parts
+            if len(inside) > 1:
+                shelves.setdefault(inside[0], []).append(song)
+        result = []
+        for title, songs in shelves.items():
+            same = [name for name in on_phone if (phone / name).is_dir() and _key(without_month(name)) == _key(without_month(title))]
+            to = title if title in same else max(same, key=lambda name: len(on_phone[name]), default=title)
+            names = {_key(Path(song.path).stem) for song in on_phone.get(to, [])}
+            isrcs = {numbers.get(os.path.normcase(song.path), "") for song in on_phone.get(to, [])} - {""}
+            files = []
+            for song in sorted(songs, key=lambda song: song.path.casefold()):
+                name = _key(Path(song.path).stem)
+                if name not in names and not (song.isrc and song.isrc in isrcs):
+                    names.add(name)
+                    files.append((song, phone / to / os.path.relpath(song.path, music / title)))
+            result.append({"title": title, "to": to, "new": not same, "files": files, "count": len(files),
+                           "there": len(songs) - len(files), "cloud": sum(song.cloud for song, _new in files),
+                           "late": sum(not self.arrived(Path(song.path)) for song in on_phone.get(to, []))})
+        return sorted(result, key=lambda shelf: (shelf["new"], shelf["title"].casefold()))
+
+    # ---- sending -------------------------------------------------------------
+
+    @property
+    def sending(self) -> bool:
+        return self._thread is not None and self._thread.is_alive()
+
+    def send(self, phone: str, chosen: list[str]) -> None:
+        """Send what is missing of the chosen folders, in the background."""
+        with self._lock:
+            if self.sending:
+                return
+            if self._collection.music is None or not self._collection.music.is_dir():
+                raise NoMusicFolder()
+            folder = self.phones().get(phone)
+            if folder is None:
+                raise NoPhone()
+            files = [pair for shelf in self.missing(folder) if shelf["title"] in chosen for pair in shelf["files"]]
+            self._stop.clear()
+            self._say(state="sending", phone=phone, sent=0, total=len(files), title="", late=0, problem="", stayed=[])
+            self._thread = threading.Thread(target=self._send, args=(files,), name="to-phone", daemon=True)
+            self._thread.start()
+
+    def stop(self) -> None:
+        self._stop.set()
+
+    def close(self) -> None:
+        self.stop()
+        if self._thread is not None:
+            self._thread.join(3)
+
+    def _say(self, **news) -> None:
+        self.now = {**self.now, **news}
+        self._tell({"type": "phone", **self.now})
+
+    def _send(self, files: list[tuple[Song, Path]]) -> None:
+        on_the_way: list[tuple[Song, Path]] = []
+        problem = ""
+        try:
+            for song, new in files:
+                if not self._wait(on_the_way, AT_ONCE - 1):
+                    problem = "away"
+                    break
+                if self._stop.is_set():
+                    break
+                self._say(title=Path(song.path).stem)
+                why = self._hand_over(song, new)
+                if why == "away":
+                    problem = why
+                    break
+                if why:
+                    self._say(stayed=[*self.now["stayed"], {"title": Path(song.path).stem, "why": why}])
+                else:
+                    on_the_way.append((song, new))
+            if not self._wait(on_the_way, 0) and not self._stop.is_set():
+                problem = "away"
+        finally:
+            self._say(state="done", title="", late=len(on_the_way), problem=problem)
+            self._tell({"type": "library"})
+
+    def _wait(self, on_the_way: list[tuple[Song, Path]], most: int) -> bool:
+        """Wait until no more than this many songs are on the way. False when the phone does not answer."""
+        since = time.monotonic()
+        while True:
+            for pair in on_the_way[:]:
+                if self.arrived(pair[1]):
+                    on_the_way.remove(pair)
+                    self._collection.on_the_phone(*pair)
+                    since = time.monotonic()
+                    self._say(sent=self.now["sent"] + 1)
+            if len(on_the_way) <= most:
+                return True
+            if time.monotonic() - since > PATIENCE:
+                return False
+            if self._stop.wait(_LOOK):
+                # Stopped: what was handed over arrives by itself. A moment more, so that it is counted.
+                if time.monotonic() - since > 3:
+                    return True
+                time.sleep(_LOOK)
+
+    @staticmethod
+    def _hand_over(song: Song, new: Path) -> str:
+        """Put one song into the phone's folder. "" when it worked, "away" when the phone is not there, else
+        why the song stayed."""
+        try:
+            if shutil.disk_usage(new.anchor).free < _ROOM:
+                return "This PC has too little free space."
+            data = Path(song.path).read_bytes()  # a file that is only in the cloud is fetched by this
+            before = os.stat(song.path)
+        except FileNotFoundError:
+            return "It is not there any more."
+        except OSError:
+            return "It is only in the cloud and could not be fetched." if song.cloud else "It could not be read."
+        try:
+            new.parent.mkdir(parents=True, exist_ok=True)
+            with open(new, "xb") as file:  # never onto a file that is there
+                file.write(data)
+            os.utime(new, ns=(before.st_atime_ns, before.st_mtime_ns))
+        except FileExistsError:
+            return "The phone already has a file with this name."
+        except OSError:
+            return "away"
+        return ""
+
+
+# ---- asking Windows ----------------------------------------------------------
+
+_PLACEHOLDER, _IN_SYNC = 0x1, 0x8
+
+
+def _state(path: Path) -> int:
+    """What Windows notes about a file or folder that belongs to another device: 0 when it does not."""
+    if os.name != "nt":
+        return 0
+    from ctypes import wintypes
+
+    class Found(ctypes.Structure):
+        _fields_ = [("attributes", wintypes.DWORD), ("times", wintypes.DWORD * 6), ("size", wintypes.DWORD * 2),
+                    ("tag", wintypes.DWORD), ("other", wintypes.DWORD), ("name", wintypes.WCHAR * 260), ("short", wintypes.WCHAR * 14)]
+
+    try:
+        kernel, cloud, nt = ctypes.WinDLL("kernel32"), ctypes.WinDLL("cldapi"), ctypes.WinDLL("ntdll")
+        mode = nt.RtlSetThreadPlaceholderCompatibilityMode
+        mode.argtypes, mode.restype = [ctypes.c_byte], ctypes.c_byte
+        kernel.FindFirstFileW.argtypes = [wintypes.LPCWSTR, ctypes.c_void_p]
+        kernel.FindFirstFileW.restype = wintypes.HANDLE
+        kernel.FindClose.argtypes = [wintypes.HANDLE]
+        state_of = cloud.CfGetPlaceholderStateFromAttributeTag
+        state_of.argtypes, state_of.restype = [wintypes.DWORD, wintypes.DWORD], ctypes.c_uint
+    except (OSError, AttributeError):  # a Windows without this
+        return 0
+    before = mode(2)  # Windows hides this state from programs that do not ask for it. Only for this thread.
+    try:
+        found = Found()
+        handle = kernel.FindFirstFileW(str(path), ctypes.byref(found))
+        if handle in (None, wintypes.HANDLE(-1).value):
+            return 0
+        kernel.FindClose(handle)
+        state = state_of(found.attributes, found.tag)
+        return 0 if state == 0xFFFFFFFF else state
+    finally:
+        if before >= 0:
+            mode(before)
+
+
+def is_connected(folder: Path) -> bool:
+    return bool(_state(folder) & _PLACEHOLDER)
+
+
+def has_arrived(path: Path) -> bool:
+    return _state(path) & (_PLACEHOLDER | _IN_SYNC) == _PLACEHOLDER | _IN_SYNC

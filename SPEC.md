@@ -1665,3 +1665,26 @@ A month in brackets at the end of a folder's name says when it was last updated,
 **Tested:** 119 checks; and with copies of 36 real songs in three folders: renamed, taken back, and exactly as before. Not tested: renaming a folder with files that are only in the cloud.
 
 **Open:** a folder that was copied to the phone keeps its old month there. "To the phone" has to recognise it as the same one.
+
+### Dec 30, 2026: To the phone
+
+A button in the Library, and after **Put away**, that sends the songs the phone does not have yet. Until now whole folders were dragged there by hand, and a folder with new songs had to be dragged again.
+
+**How Windows does it** (tried with one test file)
+- The phone is a folder on the PC, `CrossDevice\<phone>\storage\Music`. A file written there is taken over at once and handed to the phone about two seconds later. Windows marks it when it has arrived (the "in sync" state of the Cloud Files API, which it hides from programs that do not ask for it). The test file was fetched back from the phone and was the same.
+- **A program cannot delete anything there.** Windows refuses, and shows the owner a red warning that a background app tried. Only the Explorer may. The app respects that and never tries.
+- Folders of phones that were connected earlier stay behind empty. Only a phone that is connected now is offered.
+
+**What follows from that** (`tophone.py`)
+- What was sent cannot be taken back, so the window shows first what goes where, and says so.
+- Folders the phone already has are ticked. Folders it does not have are not, because they are most likely not wanted there.
+- Only missing songs are sent, by file name or ISRC. Nothing on the phone is replaced, renamed or deleted.
+- A folder with another month in its name is the same folder ("Jammies [Dec 2026]" goes into "Jammies [Nov 2026]"). It keeps its name on the phone.
+- A song is read completely before its file is made on the phone, so no half song is left there. Songs that are only in the cloud are fetched first.
+- At most three songs are on the way at once. When none arrives for a minute, the rest is not sent, and the app says how many are still on the way. "Arrived" is only said of what Windows marked.
+
+**The forest:** a small phone stands on the path while songs are sent. The mushrooms toss a record into it for each song that arrives, and its screen fills up. It cheers when everything is there, and falls asleep when the real phone goes quiet.
+
+**Tested:** 129 checks with a pretend phone, also one that goes quiet half way. With a real phone, only by looking: the 8 folders it has are found complete, the 8 others are offered as new, in 0.6 seconds.
+
+**Not tested:** sending from the app to a real phone, making a new folder there, and whether Windows really hands over later what was on the way when the phone went quiet.
