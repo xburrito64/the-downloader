@@ -1652,3 +1652,16 @@ Third stage of the improvement plan. The download folder turned out to be only a
 **Confirmed by the owner:** a date in brackets, as in "Jammies [Nov 2026]", says when the folder was last updated. New songs of Jammies go into that same folder.
 
 **Open:** when **Other match** replaces a song, copies of it in other playlists' folders stay as they were.
+
+### Dec 30, 2026: Put away keeps the month up to date
+
+A month in brackets at the end of a folder's name says when it was last updated, so **Put away** now changes it to the current one: "Jammies [Nov 2026]" becomes "Jammies [Jan 2027]". Wanted by the owner, who did it by hand before.
+
+- Only when new songs really went into that folder. The month is written the way it was ("Nov" or "November"). Folders without a month, and new folders, get none.
+- The window says it before ("Becomes [Jan 2027]") and after, and **Take them back** brings the old name back too.
+- When the folder cannot be renamed right now, because a song in it is playing or a folder with the new name exists, the songs still go in and the name stays. The next time does it.
+- The app's own notes (where songs are, which folder belongs to which playlist) move along, so nothing counts as gone and nothing is read again.
+
+**Tested:** 119 checks; and with copies of 36 real songs in three folders: renamed, taken back, and exactly as before. Not tested: renaming a folder with files that are only in the cloud.
+
+**Open:** a folder that was copied to the phone keeps its old month there. "To the phone" has to recognise it as the same one.

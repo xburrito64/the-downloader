@@ -59,6 +59,11 @@
     </div>
 
     {#if result}
+      {#if result.renamed?.length && !back}
+        <ul class="stayed">
+          {#each result.renamed as folder (folder.is)}<li>{folder.was} is now called <b>{folder.is}</b></li>{/each}
+        </ul>
+      {/if}
       {#if result.stayed.length}
         <p class="for"><b>{plural(result.stayed.length, "song")} stayed where {result.stayed.length === 1 ? "it is" : "they are"}:</b></p>
         <ul class="stayed">
@@ -80,7 +85,7 @@
               <i class="tick"></i>
               <span class="what"><b>{group.title}</b><small>{plural(group.count, "song")}{#if group.stuck}, {group.stuck} stay{group.stuck === 1 ? "s" : ""}{/if}</small></span>
               <svg class="arrow" viewBox="0 0 32 20" aria-label="goes to"><path d="M0 8h20V2h4v4h4v2h4v4h-4v2h-4v4h-4v-6H0z"/></svg>
-              <span class="what"><b>{group.to}</b><small class:new={group.new}>{group.new ? "New folder" : "Already there"}</small></span>
+              <span class="what"><b>{group.to}</b><small class:new={group.new || group.becomes} title={group.becomes || null}>{group.new ? "New folder" : group.becomes ? `Becomes ${group.becomes.slice(group.becomes.lastIndexOf("["))}` : "Already there"}</small></span>
             </button>
           </li>
         {/each}

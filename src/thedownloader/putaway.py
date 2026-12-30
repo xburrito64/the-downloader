@@ -3,23 +3,49 @@
 It moves and nothing else. A file is never replaced: if the music folder already has one with the
 same name, the new one stays in the download folder (unless both are the same to the last byte; then
 the one in the download folder is not needed any more). The last time can be taken back.
+
+A folder whose name ends in a month, like "Jammies [Nov 2026]", says when it was last updated. When new
+songs went into it, the month becomes the current one. Folders without a month keep their name.
 """
 
 import errno
 import filecmp
 import os
+import re
 import shutil
 import threading
+import time
 from collections.abc import Callable
 from pathlib import Path
 
-from .collection import UNFINISHED, Collection
+from .collection import UNFINISHED, Collection, _is_in
 from .config import Settings
 from .providers.base import Item
 
 LOOSE = "Songs"  # the folder in the music folder for songs that belong to no playlist
 _SAME = "same"
 _NOT_THE_SAME_DRIVE = 17  # Windows' error number
+
+
+_MONTHS = ("January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
+           "November", "December")
+_DATED = re.compile(rf"^(.+ \[)({'|'.join(_MONTHS)}|{'|'.join(month[:3] for month in _MONTHS)})( )(\d{{4}})(\])$", re.IGNORECASE)
+
+
+def with_this_month(name: str, now: time.struct_time | None = None) -> str:
+    """The folder name with the current month in it, written the way it was: "Calm [Nov 2026]" becomes
+    "Calm [Jan 2027]". Unchanged when it has no month, or one that is not in the past."""
+    found = _DATED.match(name)
+    if not found:
+        return name
+    now = now or time.localtime()
+    before, month, space, year, after = found.groups()
+    number = next(i for i, full in enumerate(_MONTHS, 1) if full[:3].lower() == month[:3].lower())
+    if (int(year), number) >= (now.tm_year, now.tm_mon):
+        return name
+    full = _MONTHS[now.tm_mon - 1]
+    # "May" is short and long at once; then the short form is as good as any.
+    return f"{before}{full if len(month) > 3 else full[:3]}{space}{now.tm_year}{after}"
 
 
 class NoMusicFolder(Exception):
@@ -35,9 +61,11 @@ class PutAway:
         self._tell = tell or (lambda event: None)
         self._lock = threading.Lock()
         self._last: list[tuple[str, str]] = []  # the latest moves (from, to), for taking them back
+        self._renamed: list[tuple[str, str]] = []  # and the folders that got a new month then (before, after)
 
     def waiting(self, look: bool = True) -> list[dict]:
-        """What could be put away, by folder: {"id", "title", "to", "new", "files", "count", "stuck"}.
+        """What could be put away, by folder: {"id", "title", "to", "new", "files", "count", "stuck", "becomes"}.
+        becomes: the folder's name with the new month, "" when it keeps the one it has.
         stuck: how many have to stay, because the music folder has another file with that name."""
         music = self._collection.music
         if music is None or not music.is_dir():
@@ -64,6 +92,10 @@ class PutAway:
                     groups[key]["files"].append((song.path, new))
             if self._settings.output_path("youtube") == root:
                 break
+        for group in groups.values():
+            name = with_this_month(group["to"])
+            fits = group["files"] and not group["new"] and name != group["to"] and not (music / name).exists()
+            group["becomes"] = name if fits else ""
         return sorted(({**group, "count": len(group["files"])} for group in groups.values()),
                       key=lambda group: group["title"].casefold())
 
@@ -82,11 +114,11 @@ class PutAway:
                 "playlist": playlist["source_id"] if playlist else None}
 
     def go(self, chosen: list[str]) -> dict:
-        """Move the chosen folders. {"moved": number, "stayed": [{"title", "why"}]}"""
+        """Move the chosen folders. {"moved": number, "stayed": [{"title", "why"}], "renamed": [{"was", "is"}]}"""
         if self._collection.music is None or not self._collection.music.is_dir():
             raise NoMusicFolder()
         with self._lock:
-            moves, stayed, ours = [], [], []
+            moves, stayed, ours, updated = [], [], [], {}
             for group in self.waiting():
                 if group["id"] not in chosen:
                     continue
@@ -102,11 +134,29 @@ class PutAway:
                 if done and group["playlist"]:
                     self._store.set_home(group["id"].split("/")[0], group["playlist"], group["path"])
                 moves += done
+                if group["becomes"] and any(pair in ours for pair in done):
+                    updated[group["path"]] = str(Path(group["path"]).with_name(group["becomes"]))
                 _tidy({str(Path(old).parent) for old, _new in done}, self._settings)
             if moves:
-                self._last = ours
+                self._last, self._renamed = ours, []
                 self._note(moves)
-            return {"moved": len(moves), "stayed": stayed}
+                self._renamed = [(was, now) for was, now in updated.items() if self._rename(was, now)]
+                self._tell({"type": "library"})
+            return {"moved": len(moves), "stayed": stayed,
+                    "renamed": [{"was": Path(was).name, "is": Path(now).name} for was, now in self._renamed] if moves else []}
+
+    def _rename(self, was: str, now: str) -> bool:
+        """Give a folder in the music folder another name. It keeps the old one when that is not possible right
+        now, for example because a song in it is playing: then the next time does it."""
+        if any(_is_in(path, was) for path in self._store.busy_files()):
+            return False
+        try:
+            os.rename(was, now)  # never onto another folder
+        except OSError:
+            return False
+        self._note([(song.path, now + song.path[len(was):]) for song in self._collection.songs("music") if _is_in(song.path, was)])
+        self._store.move_home(was, now)
+        return True
 
     @property
     def can_undo(self) -> int:
@@ -116,6 +166,10 @@ class PutAway:
         """Take the latest putting away back."""
         with self._lock:
             back, stayed = [], []
+            for was, now in self._renamed:
+                if not self._rename(now, was):  # then the songs are taken out of the folder as it is called now
+                    self._last = [(old, now + new[len(was):] if _is_in(new, was) else new) for old, new in self._last]
+            self._renamed = []
             for old, new in self._last:
                 why = _move(new, old)
                 if why and why != _SAME:
@@ -127,12 +181,12 @@ class PutAway:
                 _remove_empty(folder)
             if back:
                 self._note(back)
+            self._tell({"type": "library"})
             return {"moved": len(back), "stayed": stayed}
 
     def _note(self, moves: list[tuple[str, str]]) -> None:
         self._store.move_files(moves)
         self._collection.moved(moves)
-        self._tell({"type": "library"})
 
 
 def _move(old: str, new: str) -> str:

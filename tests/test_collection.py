@@ -2,6 +2,7 @@
 import os
 import shutil
 import subprocess
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -55,6 +56,11 @@ class CollectionCase(QueueCase):
         self.settings.music_dir = str(self.music)
         self.downloads = Path(self.settings.output_dir) / "Spotify"
         self.songs = Songs()
+
+    def today(self, year: int, month: int) -> None:
+        patch = mock.patch.object(putaway.time, "localtime", lambda *a: time.strptime(f"{year}-{month}", "%Y-%m"))
+        patch.start()
+        self.addCleanup(patch.stop)
 
     def know(self) -> Collection:
         known = Collection(self.store, self.settings, self.events.append)
@@ -294,6 +300,7 @@ class SharedSongs(CollectionCase):
 
 class PuttingAway(CollectionCase):
     def test_away_and_back(self):
+        self.today(2026, 11)
         queue, away = self.ready()
         (self.music / "Jammies [Nov 2026]").mkdir()
         (self.music / "Jammies [Nov 2026]" / "Someone - Song 9.opus").write_bytes(b"older")
@@ -302,7 +309,7 @@ class PuttingAway(CollectionCase):
         groups = away.waiting()
         self.assertEqual([(g["title"], g["to"], g["new"], g["count"]) for g in groups],
                          [("Jammies", "Jammies [Nov 2026]", False, 2), ("Single songs from Spotify", "Songs", True, 1)])
-        self.assertEqual(away.go([group["id"] for group in groups]), {"moved": 3, "stayed": []})
+        self.assertEqual(away.go([group["id"] for group in groups]), {"moved": 3, "stayed": [], "renamed": []})
         self.assertEqual(self.names(self.music / "Jammies [Nov 2026]"), [f"Someone - Song {n}.opus" for n in (1, 2, 9)])
         self.assertEqual(self.names(self.downloads), [])         # nothing left, and no empty folder either
         self.assertEqual({Path(job.file_path).is_file() for job in self.store.list(("done",))}, {True})
@@ -321,7 +328,7 @@ class PuttingAway(CollectionCase):
         (there / "Someone - Song 1.opus").write_bytes(b"something of mine")
         shutil.copy(self.downloads / "Jammies" / "Someone - Song 2.opus", there)
         self.assertEqual([(group["count"], group["stuck"]) for group in away.waiting()], [(1, 1)])
-        self.assertEqual(away.go(["spotify/Jammies"]), {"moved": 1, "stayed": []})
+        self.assertEqual(away.go(["spotify/Jammies"]), {"moved": 1, "stayed": [], "renamed": []})
         self.assertEqual((there / "Someone - Song 1.opus").read_bytes(), b"something of mine")
         self.assertEqual(self.names(self.downloads / "Jammies"), ["Someone - Song 1.opus"])
         away.undo()                                             # the song that was there before stays there
@@ -332,7 +339,7 @@ class PuttingAway(CollectionCase):
         self.get(queue, [track(1)], "Jammies")
         with open(self.downloads / "Jammies" / "Someone - Song 1.opus", "rb"):
             result = away.go(["spotify/Jammies"])
-        self.assertEqual(result, {"moved": 0, "stayed": [{"title": "Someone - Song 1", "why": "It is open in another program."}]})
+        self.assertEqual(result, {"moved": 0, "stayed": [{"title": "Someone - Song 1", "why": "It is open in another program."}], "renamed": []})
 
     def test_another_drive(self):
         queue, away = self.ready()
@@ -353,7 +360,92 @@ class PuttingAway(CollectionCase):
         self.get(queue, [track(1)], "Jammies")
         self.store.set_status(1, "paused")
         self.assertEqual(away.waiting(), [])
-        self.assertEqual(away.go(["spotify/..", "../x", "spotify/Jammies"]), {"moved": 0, "stayed": []})
+        self.assertEqual(away.go(["spotify/..", "../x", "spotify/Jammies"]), {"moved": 0, "stayed": [], "renamed": []})
+
+
+class TheMonth(CollectionCase):
+    """A month in a folder's name says when it was last updated."""
+
+    def shelf(self, *names):
+        for name in names:
+            (self.music / name).mkdir()
+            shutil.copy(self.example, self.music / name / "Someone - Song 9.opus")
+
+    def setUp(self):
+        super().setUp()
+        self.example = self.folder / "example.opus"
+        self.example.write_bytes(Songs.made)
+        tagging.tag(self.example, track(9), None)
+        self.today(2027, 1)
+
+    def test_names(self):
+        now = time.strptime("2027-01", "%Y-%m")
+        for name, new in (("Jammies [Nov 2026]", "Jammies [Jan 2027]"), ("Calm 1.1 [November 2026]", "Calm 1.1 [January 2027]"),
+                          ("A [b] [dec 2026]", "A [b] [Jan 2027]"), ("Jammies [Jan 2027]", "Jammies [Jan 2027]"),
+                          ("Later [Mar 2027]", "Later [Mar 2027]"), ("Your Top Songs 2022", "Your Top Songs 2022"),
+                          ("Live [2022]", "Live [2022]"), ("Mix [Nov 2026] old", "Mix [Nov 2026] old"), ("[Nov 2026]", "[Nov 2026]")):
+            self.assertEqual(putaway.with_this_month(name, now), new)
+
+    def test_there_and_back(self):
+        self.shelf("Jammies [Nov 2026]", "Calm [Nov 2026]")
+        (self.music / "Jammies [Nov 2026]" / "cover.jpg").write_bytes(b"picture")
+        queue, away = self.ready()
+        self.read(queue.collection)
+        old = self.get(queue, [track(9)], "Jammies", home=self.music / "Jammies [Nov 2026]")[0].job
+        self.get(queue, [track(1)], "Jammies")
+        self.store.save_playlist("spotify", "p1", "playlist", "Jammies", "", "Jammies", [track(1)], [])
+        self.store.set_home("spotify", "p1", str(self.music / "Jammies [Nov 2026]"))
+        self.assertEqual([(group["to"], group["becomes"]) for group in away.waiting()], [("Jammies [Nov 2026]", "Jammies [Jan 2027]")])
+        self.assertEqual(away.go(["spotify/Jammies"]), {"moved": 1, "stayed": [],
+                                                       "renamed": [{"was": "Jammies [Nov 2026]", "is": "Jammies [Jan 2027]"}]})
+        self.assertEqual(self.names(self.music), ["Calm [Nov 2026]", "Jammies [Jan 2027]"])   # the other one was not updated
+        self.assertEqual(self.names(self.music / "Jammies [Jan 2027]"), ["Someone - Song 1.opus", "Someone - Song 9.opus", "cover.jpg"])
+        self.assertEqual({Path(job.file_path).is_file() for job in self.store.list(("done", "skipped"))}, {True})
+        self.assertEqual(self.store.get(old.id).file_path, str(self.music / "Jammies [Jan 2027]" / "Someone - Song 9.opus"))
+        self.assertEqual(self.store.playlist("spotify", "p1")["home"], str(self.music / "Jammies [Jan 2027]"))
+        self.assertEqual({Path(song.path).parent.name for song in queue.collection.find(track(9))},
+                         {"Calm [Nov 2026]", "Jammies [Jan 2027]"})
+        self.assertEqual(away.undo(), {"moved": 1, "stayed": []})
+        self.assertEqual(self.names(self.music), ["Calm [Nov 2026]", "Jammies [Nov 2026]"])
+        self.assertEqual(self.names(self.music / "Jammies [Nov 2026]"), ["Someone - Song 9.opus", "cover.jpg"])
+        self.assertEqual(self.names(self.downloads / "Jammies"), ["Someone - Song 1.opus"])
+        self.assertEqual({Path(job.file_path).is_file() for job in self.store.list(("done", "skipped"))}, {True})
+        self.assertEqual(self.store.playlist("spotify", "p1")["home"], str(self.music / "Jammies [Nov 2026]"))
+
+    def test_a_song_that_is_playing_keeps_the_old_name_until_next_time(self):
+        self.shelf("Jammies [Nov 2026]")
+        queue, away = self.ready()
+        self.get(queue, [track(1)], "Jammies")
+        with open(self.music / "Jammies [Nov 2026]" / "Someone - Song 9.opus", "rb"):
+            self.assertEqual(away.go(["spotify/Jammies"]), {"moved": 1, "stayed": [], "renamed": []})
+        self.assertEqual(self.names(self.music / "Jammies [Nov 2026]"), ["Someone - Song 1.opus", "Someone - Song 9.opus"])
+        self.get(queue, [track(2)], "Jammies")
+        self.assertEqual(away.go(["spotify/Jammies"])["renamed"][0]["is"], "Jammies [Jan 2027]")
+
+    def test_taking_back_while_a_song_is_playing(self):
+        self.shelf("Jammies [Nov 2026]")
+        queue, away = self.ready()
+        self.get(queue, [track(1)], "Jammies")
+        away.go(["spotify/Jammies"])
+        with open(self.music / "Jammies [Jan 2027]" / "Someone - Song 9.opus", "rb"):
+            self.assertEqual(away.undo(), {"moved": 1, "stayed": []})
+        self.assertEqual(self.names(self.downloads / "Jammies"), ["Someone - Song 1.opus"])
+        self.assertEqual(self.names(self.music / "Jammies [Jan 2027]"), ["Someone - Song 9.opus"])
+
+    def test_a_folder_that_has_the_new_name_already_is_left_alone(self):
+        self.shelf("Jammies [Nov 2026]", "Jammies [Jan 2027]")
+        os.utime(self.music / "Jammies [Nov 2026]" / "Someone - Song 9.opus", (4e9, 4e9))
+        queue, away = self.ready()
+        self.get(queue, [track(1)], "Jammies")
+        self.assertEqual([(group["to"], group["becomes"]) for group in away.waiting()], [("Jammies [Nov 2026]", "")])
+        self.assertEqual(away.go(["spotify/Jammies"])["renamed"], [])
+        self.assertEqual(self.names(self.music), ["Jammies [Jan 2027]", "Jammies [Nov 2026]"])
+
+    def test_a_new_folder_gets_no_month(self):
+        queue, away = self.ready()
+        self.get(queue, [track(1)], "Fresh")
+        away.go(["spotify/Fresh"])
+        self.assertEqual(self.names(self.music), ["Fresh"])
 
 
 class LeftOut(unittest.TestCase):

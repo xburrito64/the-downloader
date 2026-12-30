@@ -330,6 +330,10 @@ class Store:
         with self._lock:
             self._db.execute("UPDATE playlists SET home = ? WHERE provider = ? AND source_id = ?", (home, provider, source_id))
 
+    def move_home(self, was: str, now: str) -> None:
+        with self._lock:
+            self._db.execute("UPDATE playlists SET home = ? WHERE home = ? COLLATE NOCASE", (now, was))
+
     def set_status(self, job_id: int, status: str, error: str = "", file_path: str | None = None,
                    only_if: tuple[str, ...] | None = None, finished_at: float | None = None) -> Job | None:
         """Change a job's status. With only_if, nothing happens unless the job is in one of those states."""

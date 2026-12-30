@@ -546,7 +546,7 @@ def create_app(state: AppState) -> Starlette:
     # ---- putting away ----------------------------------------------------
 
     def put_away_waiting(_request: Request, _body: dict):
-        groups = [{key: group[key] for key in ("id", "title", "to", "new", "count", "stuck")} for group in state.put_away.waiting()]
+        groups = [{key: group[key] for key in ("id", "title", "to", "new", "count", "stuck", "becomes")} for group in state.put_away.waiting()]
         return {"music": state.settings.music_dir, "groups": groups, "count": sum(group["count"] for group in groups),
                 "undo": state.put_away.can_undo}
 
