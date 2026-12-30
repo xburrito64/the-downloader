@@ -1578,9 +1578,9 @@ What happened (the owner): the same "Python venv launcher is sorry to say ..." m
 
 **Tested:** the running app loads nothing from `AppData`, neither Python nor its packages. The new update steps, run on a separate copy whose `.venv` was on uv's usual Python, moved it to its own `.python` and it starts.
 
-### Dec 30, 2026: Keeping downloads alive (built on the side, waiting for the owner's try-out)
+### Dec 30, 2026: Keeping downloads alive
 
-First stage of a bigger improvement plan. Built on the branch `stage-1`, not on `main`: every copy of the app follows `main`, so unfinished work must not land there. It moves to `main` when the owner has tried it and says yes.
+First stage of a bigger improvement plan. Built on a branch of its own and moved to `main` after the owner's yes: every copy of the app follows `main`, so unfinished work must not land there. The next stages work the same way.
 
 **Engine:** yt-dlp 2026.10.26 to 2026.12.12 (with yt-dlp-ejs 0.9.0). The old one could no longer solve the challenges of YouTube's current player.
 
