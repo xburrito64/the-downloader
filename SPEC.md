@@ -1696,4 +1696,6 @@ A button in the Library, and after **Put away**, that sends the songs the phone 
 
 **Tested:** 132 checks. All windows looked at in the smallest size (900 x 620), with a pretend phone.
 
-**Not tested:** changing a folder's name on a real phone (Windows refuses programs that delete there; whether it lets them rename is not known yet), making a new folder there, and whether Windows really hands over later what was on the way when the phone went quiet.
+**Changing a folder's name works on a real phone.** The owner updated the month of the folder with 343 songs from the app. Windows only refuses to delete there, not to rename.
+
+**Not tested:** making a new folder on a real phone, and whether Windows really hands over later what was on the way when the phone went quiet.
