@@ -5,7 +5,7 @@ import re
 import subprocess
 import sys
 
-from . import APP_NAME, config, paths, startup
+from . import APP_NAME, config, engine, paths, startup
 
 
 _CONTROL_CHARS = re.compile(r"[\x00-\x1f\x7f-\x9f]")
@@ -364,6 +364,7 @@ def cmd_match(args: argparse.Namespace) -> int:
 
 
 def main() -> None:
+    engine.activate()  # the same engine as the window
     # Titles can contain characters the Windows terminal cannot show; replace instead of crashing.
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):

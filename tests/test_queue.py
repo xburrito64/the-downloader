@@ -89,7 +89,7 @@ class Blocked(QueueCase):
 
     def test_try_now_does_not_wait(self):
         pacing.BLOCK_WAITS = (60, 60)
-        answers = iter([SLOW_DOWN, SLOW_DOWN])
+        answers = iter([SLOW_DOWN])
         queue = self.queue(FakeProvider(answer=lambda item: next(answers, None)))
         ids = self.add(queue, [song(n) for n in range(4)])
         queue.start()

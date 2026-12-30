@@ -1,7 +1,7 @@
 <script>
   import { api } from "../lib/api.js";
   import { activeCount, app, attempt, clearAll, clearFinished, failedCount, notify } from "../lib/state.svelte.js";
-  import { clock, plural, timeLeft } from "../lib/format.js";
+  import { clock, HOLDS, plural, timeLeft } from "../lib/format.js";
   import JobRow from "../lib/JobRow.svelte";
   import VirtualGrid from "../lib/VirtualGrid.svelte";
 
@@ -21,9 +21,11 @@
   const hold = $derived.by(() => {
     const when = `carries on by itself at about ${clock(app.pace.until)}`;
     switch (app.pace.hold) {
-      case "slow": return { title: "YouTube needs a break", text: `That was a lot in a short time. Nothing is lost, and the queue ${when}.` };
-      case "signin": return { title: "YouTube wants a login right now", text: `Nothing is lost, and the queue ${when}. A YouTube login in Settings usually gets past this.` };
-      case "offline": return { title: "No internet", text: "Nothing is lost. The queue carries on by itself as soon as the internet is back." };
+      case "slow": return { title: HOLDS.slow, text: `That was a lot in a short time. Nothing is lost, and the queue ${when}.` };
+      case "signin": return { title: HOLDS.signin, text: `Nothing is lost, and the queue ${when}. A YouTube login in Settings usually gets past this.` };
+      case "offline": return { title: HOLDS.offline, text: "Nothing is lost. The queue carries on by itself as soon as the internet is back." };
+      case "repair": return { title: HOLDS.repair, busy: true, text: "A download failed in an odd way. If YouTube changed something, the app repairs itself now. This can take a minute or two." };
+      case "broken": return { title: HOLDS.broken, text: `There is no repair for it yet. Nothing is lost: the app looks again at about ${clock(app.pace.until)} and carries on by itself.` };
       default: return null;
     }
   });
@@ -74,7 +76,7 @@
   {#if hold}
     <div class="rest" role="status">
       <span><b>{hold.title}</b><small>{hold.text}</small></span>
-      <button class="key" onclick={() => attempt(api.tryNow)}>Try now</button>
+      {#if !hold.busy}<button class="key" onclick={() => attempt(api.tryNow)}>Try now</button>{/if}
     </div>
   {:else if app.pace.easy}
     <p class="easy">Many downloads this hour, so there is a short break between them. That keeps YouTube from blocking you.</p>

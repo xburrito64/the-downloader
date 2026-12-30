@@ -2,7 +2,7 @@
   import { onMount } from "svelte";
   import { windowApi } from "./lib/api.js";
   import mascot from "./art/mascot.png";
-  import { clock } from "./lib/format.js";
+  import { clock, HOLDS } from "./lib/format.js";
   import { activeCount, app, failedCount, start } from "./lib/state.svelte.js";
   import Home from "./screens/Home.svelte";
   import Queue from "./screens/Queue.svelte";
@@ -21,7 +21,8 @@
   let maximized = $state(false);
   const waiting = $derived(activeCount());
   const failed = $derived(failedCount());
-  const asleep = $derived(Boolean(app.pace.hold));   // the queue is waiting, so the forest naps until it carries on
+  const mending = $derived(app.pace.hold === "repair");   // the engine is being checked: the mushrooms get their hammers
+  const asleep = $derived(Boolean(app.pace.hold) && !mending);   // the queue is waiting, so the forest naps until it carries on
   const missing = $derived((app.status?.checks ?? []).filter((check) => !check.ok && check.required));
   const ytdlp = $derived((app.status?.checks ?? []).find((check) => check.name === "yt-dlp")?.detail.split("  ")[0] ?? "");
 
@@ -63,6 +64,11 @@
       replay(sleepers[Math.floor(Math.random() * sleepers.length)], "snore", 2100);
       return;
     }
+    if (mending && !still) {
+      const smiths = document.querySelectorAll(".hammer");
+      replay(smiths[Math.floor(Math.random() * smiths.length)], "tap", 900);
+      return;
+    }
     if (!walkers?.length || still) return;
     const walker = walkers[Math.floor(Math.random() * walkers.length)];
     const mush = walker.firstElementChild;
@@ -95,11 +101,12 @@
   });
   $effect(() => {
     let timer = 0;
+    const busy = mending;   // hammering goes on briskly; everything else takes its time
     const tick = () => {
       nextAct();
-      timer = setTimeout(tick, 1800 + Math.random() * 2400);
+      timer = setTimeout(tick, busy ? 260 + Math.random() * 300 : 1800 + Math.random() * 2400);
     };
-    timer = setTimeout(tick, 2500);
+    timer = setTimeout(tick, busy ? 100 : 2500);
     return () => clearTimeout(timer);
   });
 
@@ -152,7 +159,7 @@
     <span class="puff" class:asleep>
       <img class="mascot" src={mascot} alt="" draggable="false" bind:this={mascotEl} onanimationend={() => mascotEl.classList.remove("hop")}>
       {#each spores as spore (spore.key)}<i class:pale={spore.pale} style:--dx="{spore.dx}px" style:--dy="{spore.dy}px"></i>{/each}
-      <b class="z">z</b>
+      <b class="z">z</b><b class="hammer"></b>
     </span>
     <h2>THE Downloader</h2>
     {#if inWindow}
@@ -193,7 +200,7 @@
         {#each app.sprouts as sprout (sprout.id)}
           <div class="walker" style:left="{sprout.left}%" style:bottom="{60 + sprout.lift - footHeight}px" data-range={sprout.range}>
             <div class="mush"><img class="sprout" src={mascot} alt="" draggable="false"></div>
-            <b class="z">z</b>
+            <b class="z">z</b><b class="hammer"></b>
           </div>
         {/each}
       </div>
@@ -218,8 +225,8 @@
       {#if app.notice}
         <b class={app.notice.kind}>{app.notice.text}</b>
       {:else if app.pace.hold}
-        <b>{{ offline: "No internet.", signin: "YouTube wants a login right now." }[app.pace.hold] ?? "YouTube needs a break."}</b>
-        {app.pace.hold === "offline" ? "The queue carries on once it is back." : `The queue carries on at about ${clock(app.pace.until)}.`}
+        <b>{HOLDS[app.pace.hold]}.</b>
+        {mending ? "The queue waits a moment." : app.pace.until ? `The queue carries on at about ${clock(app.pace.until)}.` : "The queue carries on once it is back."}
       {:else if missing.length}
         <b class="problem">{missing.map((check) => check.name).join(" and ")} {missing.length === 1 ? "is" : "are"} missing.</b> Open Settings to see how to fix it.
       {:else if app.status}
@@ -317,6 +324,24 @@
   }
   .z { position: absolute; left: 25px; bottom: 18px; font: 400 20px/1 var(--font-display); color: var(--ink); opacity: 0; pointer-events: none; }
   .z:global(.snore) { animation: snore 2.1s ease-out; }
+  /* A pixel hammer: a wooden handle and a pale head, held at the mushroom's side and swung twice. */
+  .hammer {
+    position: absolute; left: 25px; bottom: 4px; width: 12px; height: 18px; opacity: 0; transform-origin: 50% 100%; pointer-events: none;
+    background:
+      linear-gradient(var(--ink) 4px, var(--ink-soft) 4px) 0 0 / 12px 8px no-repeat,
+      linear-gradient(to right, var(--handle) 50%, var(--wood-lit) 50%) 4px 8px / 4px 10px no-repeat;
+  }
+  .puff .hammer { left: -5px; bottom: -2px; scale: -1 1; }   /* on his other side, away from the app's name */
+  .hammer:global(.tap) { animation: tap 900ms ease-in-out; }
+  @keyframes tap {
+    0% { transform: rotate(-8deg) scale(.6); opacity: 0; }
+    15% { transform: rotate(-24deg); opacity: 1; }
+    32% { transform: rotate(58deg); }
+    50% { transform: rotate(-20deg); }
+    67% { transform: rotate(58deg); }
+    84% { transform: rotate(-10deg); opacity: 1; }
+    100% { transform: rotate(-8deg) scale(.6); opacity: 0; }
+  }
   .puff .z { left: 29px; bottom: 4px; }
   @keyframes snore {
     0% { transform: scale(.5); opacity: 0; }

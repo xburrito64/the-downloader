@@ -9,6 +9,7 @@ A small Windows app that downloads music and videos from **YouTube** and songs f
 - **Original quality by default.** Audio is kept as YouTube sends it (usually Opus), without converting it again. mp3 is one click away.
 - **A queue that survives a restart.** Pause, resume, cancel, try again, and a Library of everything you downloaded.
 - **It waits instead of failing.** When YouTube slows you down or the internet is gone, the queue keeps everything and carries on by itself.
+- **It repairs itself.** When YouTube changes something, the app gets a newer yt-dlp on its own, tests it first, and goes back if it is bad.
 - **Playlists get their own folder,** for example `Spotify\Jammies\`.
 - **Pick another match** when a Spotify song was matched to the wrong recording.
 - **Light on your PC:** about 140 MB of memory when idle and about 210 MB while downloading. It uses no processor time while waiting.
@@ -71,6 +72,8 @@ No client secret is needed. The login is stored on your PC only, in `%LOCALAPPDA
 ## Updates
 
 The app looks for a new version a few seconds after it opens, and **Settings → Updates** has a **Check for updates** button. When a new version is ready, the status bar says so. **Update and restart** closes the app, updates it in a small window of its own (git, uv and npm, which you installed above), and opens it again. Your downloads, history and settings stay as they are.
+
+The engine that talks to YouTube (yt-dlp, with ytmusicapi for finding songs) renews itself in between, from PyPI. See **Settings → Engine**.
 
 ## Where things go
 

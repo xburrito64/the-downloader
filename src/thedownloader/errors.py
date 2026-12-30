@@ -12,6 +12,9 @@ AGE_RESTRICTED = ("This video is age-restricted. YouTube only gives it to a sign
 SIGN_IN = "YouTube wants a signed-in account for this right now. Wait a while and try again, or add your YouTube login in Settings."
 # YouTube's limit on how much one connection may ask for. It passes by itself, usually within an hour.
 SLOW_DOWN = "YouTube is slowing this PC down after many downloads. This passes by itself, usually within an hour."
+# These two can be one odd video, or the first sign that YouTube changed something and the engine is behind.
+REFUSED = "YouTube refused the download. This usually passes by itself. If it keeps happening, the app looks for a newer engine."
+NO_FORMAT = "YouTube does not offer this video in the chosen quality. Pick Best and try again."
 CONNECTION = "The connection dropped. Check your internet, then try again."
 NO_MATCH = "No sure match on YouTube Music. Use Other match to pick one or search for it yourself."
 # The YouTube login chosen in Settings could not be read (Chrome-based browsers lock it while they are open).
@@ -45,9 +48,9 @@ _KNOWN: list[tuple[re.Pattern, str]] = [(re.compile(pattern, re.IGNORECASE), mes
     (r"copyright (claim|grounds)|terminated|has been removed|video (is )?unavailable|no longer available|does not exist",
      REMOVED),
     (r"requested format is not available",
-     "YouTube does not offer this video in the chosen quality. Pick Best and try again."),
+     NO_FORMAT),
     (r"HTTP Error 403|forbidden",
-     "YouTube refused the download. This usually passes; if it keeps happening, yt-dlp needs an update."),
+     REFUSED),
     (r"no space left|Errno 28|not enough space|disk.*full", "The disk is full. Free some space, then try again."),
     (r"permission denied|WinError 5\b|WinError 32\b|being used by another process|access is denied",
      "The file could not be written. It may be open in another program, or the folder is protected."),
@@ -62,6 +65,18 @@ _KNOWN: list[tuple[re.Pattern, str]] = [(re.compile(pattern, re.IGNORECASE), mes
 ]]
 
 _MAX_LENGTH = 200
+
+
+SEARCH_FAILED = "Searching YouTube Music failed: "  # in front of a problem nobody has a sentence for
+
+
+def suspicious(message: str) -> bool:
+    """Could this failure mean that the engine itself is broken? True for a refused download and for
+    everything the app has no words for; a private video or a full disk says nothing about the engine."""
+    if message in (REFUSED, NO_FORMAT) or message.startswith(SEARCH_FAILED):
+        return True
+    explained = {sentence for _pattern, sentence in _KNOWN} | {NO_MATCH}
+    return message not in explained and not message.startswith(("Downloaded, but", "SoundCloud"))
 
 
 def known(raw: str) -> str:

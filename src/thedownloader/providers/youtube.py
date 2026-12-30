@@ -11,6 +11,7 @@ from collections.abc import Callable
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
+from .. import engine
 from ..errors import LOGIN_UNREADABLE, explain
 from .base import DownloadOptions, Item, Progress, ProviderError, Resolved, Stopped
 
@@ -142,6 +143,7 @@ class YouTubeProvider:
             options["ffmpeg_location"] = self._ffmpeg_path
         return options
 
+    @engine.using
     def resolve(self, link: str) -> Resolved:
         import yt_dlp
 
@@ -196,6 +198,7 @@ class YouTubeProvider:
         item = _to_item(info)
         return Resolved(kind="video", title=item.title, items=[item], cover_url=item.cover_url)
 
+    @engine.using
     def download(
         self,
         item: Item,
@@ -322,6 +325,7 @@ class YouTubeProvider:
         return Path(filepath)
 
 
+@engine.using
 def test_login(provider: YouTubeProvider) -> tuple[bool, str]:
     """Check that the chosen YouTube login can be read and holds a signed-in account. (ok, sentence)"""
     import yt_dlp

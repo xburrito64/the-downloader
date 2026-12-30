@@ -42,6 +42,15 @@ export function clock(seconds) {
   return new Date(Math.ceil(seconds / 300) * 300_000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 }
 
+/** What the queue is waiting for, in a few words. The same in the Queue and in the status bar. */
+export const HOLDS = {
+  slow: "YouTube needs a break",
+  signin: "YouTube wants a login right now",
+  offline: "No internet",
+  repair: "The app is checking itself",
+  broken: "YouTube changed something",
+};
+
 /** A day, written out the same way everywhere: "Nov 17, 2026". Takes seconds since 1970, as the engine sends them. */
 export function day(seconds) {
   if (!seconds) return "";

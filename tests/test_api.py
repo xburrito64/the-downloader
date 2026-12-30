@@ -59,7 +59,7 @@ class Api(QueueCase):
 
     def test_waiting_and_trying_now(self):
         pacing.BLOCK_WAITS = (60, 60)
-        answers = iter([SLOW_DOWN, SLOW_DOWN])
+        answers = iter([SLOW_DOWN])
         self.youtube.answer = lambda item: next(answers, None)
         found = self.call("POST", "/api/resolve", {"link": "youtube.com/x"})[1]
         self.call("POST", "/api/queue", {"resolve_id": found["resolve_id"]})

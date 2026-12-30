@@ -15,7 +15,8 @@ export const app = $state({
   matchFor: null,      // the Spotify download whose "Pick another match" window is open
   update: null,        // what the last look at GitHub found: { behind, changes, can_update, reason, ... }
   updateChecking: false,
-  // What the queue is waiting for ("", "slow", "signin" or "offline") and until when, whether it takes short
+  engineVersion: 0,    // goes up whenever the engine was exchanged, so Settings knows to look again
+  // What the queue is waiting for ("" or one of HOLDS in format.js) and until when, whether it takes short
   // breaks between songs, and a guess of the seconds left for everything.
   pace: { hold: "", until: 0, easy: false, seconds_left: 0 },
   loadError: "",
@@ -166,6 +167,10 @@ export async function start() {
   openEvents({
     job: (event) => putJob(event.job, event.kept),
     pace: (event) => (app.pace = event),
+    engine: () => {
+      app.engineVersion++;
+      attempt(refreshStatus);   // the status bar shows the version
+    },
     progress: (event) => (progress[event.id] = event),
     notice: (event) => notify(event.text, event.kind || "info"),   // something the engine wants said, such as a paused queue
     spotify: (event) => {

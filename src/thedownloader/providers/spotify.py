@@ -13,7 +13,7 @@ from pathlib import Path
 
 from .. import spotify_auth, tagging
 from . import soundcloud
-from ..errors import NO_MATCH, VIDEO_BLOCKED, known
+from ..errors import NO_MATCH, SEARCH_FAILED, VIDEO_BLOCKED, known
 from ..matching import MIN_SCORE, Candidate, Matcher
 from .base import DownloadOptions, Item, Progress, ProviderError, Resolved, Stopped
 from .youtube import YouTubeProvider
@@ -261,7 +261,7 @@ class SpotifyProvider:
 def _search_problem(exc: Exception) -> str:
     # A dropped connection or YouTube's limit is said the same way as for a download, so the queue
     # recognises it and waits.
-    return known(str(exc)) or f"Searching YouTube Music failed: {exc}"
+    return known(str(exc)) or f"{SEARCH_FAILED}{exc}"
 
 
 class _Forbidden(Exception):

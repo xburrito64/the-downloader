@@ -4,7 +4,7 @@ import secrets
 import socket
 from pathlib import Path
 
-from . import config, covers, startup
+from . import config, covers, engine, mechanic, startup
 from .api import AppState, create_app
 from .store import Store
 
@@ -13,17 +13,21 @@ def build_state(token: str | None = None) -> AppState:
     from .providers.spotify import SpotifyProvider
     from .providers.youtube import YouTubeProvider
 
+    engine.activate()  # before anything imports yt-dlp
     settings = config.load()
     ffmpeg = startup.find_program("ffmpeg", settings.ffmpeg_path)
+    deno = startup.find_program("deno", settings.deno_path)
     youtube = YouTubeProvider(
         ffmpeg_path=ffmpeg,
-        deno_path=startup.find_program("deno", settings.deno_path),
+        deno_path=deno,
         settings=settings,
     )
     providers = [SpotifyProvider(settings.spotify_client_id, youtube), youtube]
     covers.prune()
-    return AppState(settings, Store(), providers, token or secrets.token_urlsafe(32),
-                    ffmpeg_path=ffmpeg, ui_dir=ui_dir())
+    state = AppState(settings, Store(), providers, token or secrets.token_urlsafe(32),
+                     ffmpeg_path=ffmpeg, ui_dir=ui_dir())
+    state.use_mechanic(mechanic.Mechanic(settings, deno, state.hub.publish))
+    return state
 
 
 def ui_dir() -> Path:

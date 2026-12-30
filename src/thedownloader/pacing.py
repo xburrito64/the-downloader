@@ -4,7 +4,7 @@ Two reasons to wait:
 
 - Going easy. YouTube allows one connection about 300 videos per hour (yt-dlp's wiki). The first
   hundred within an hour run at full speed; after that downloads start a little apart from each other.
-- A hold. YouTube is blocking this connection, or the internet is gone. Nothing is lost: everything
+- A hold. YouTube is blocking this connection, the internet is gone, or the engine is being repaired. Nothing is lost: everything
   stays in the queue, and the queue carries on by itself. After a block only one download goes first,
   to find out whether YouTube answers again.
 
@@ -21,6 +21,7 @@ GAP = 18.0  # seconds from one start to the next after that: 100 + 180 stays und
 _SPREAD = 4.0  # the gap varies by this much either way
 BLOCK_WAITS = (30 * 60.0, 60 * 60.0)  # the first wait when YouTube blocks, then every further one
 GIVE_UP_AFTER = 6  # blocked this many times in a row (over five hours): stop trying alone
+NO_REPAIR_WAIT = 60 * 60.0  # the engine is broken and there is no repair yet: look again after this
 OFFLINE_CHECK = 10.0  # seconds between looks whether the internet is back
 
 
@@ -39,7 +40,9 @@ class Pace:
         self._starts: deque[float] = deque(maxlen=1000)
         self._took: deque[float] = deque(maxlen=20)  # how long the latest downloads took
         self._gap = GAP
-        self.hold = ""  # "" = none, "slow", "signin" (both: YouTube is blocking) or "offline"
+        # "" = none, "slow", "signin" (both: YouTube is blocking), "offline", "repair" (the engine is being
+        # looked at) or "broken" (it needs a repair that does not exist yet)
+        self.hold = ""
         self.until = 0.0  # when a hold ends (offline: when to look again)
         self.probing = False  # after a block: one download at a time until one gets through
         self._streak = 0  # blocks in a row, with nothing getting through in between
@@ -75,7 +78,7 @@ class Pace:
             del self._blamed[job_id]
             return "own"
         self._blamed[job_id] = self._proofs
-        if self.hold in ("slow", "signin"):
+        if self.hold:
             return "wait"
         self._streak += 1
         if self._streak > GIVE_UP_AFTER:
@@ -90,13 +93,25 @@ class Pace:
         if not self.hold:
             self.hold, self.until = "offline", now + OFFLINE_CHECK
 
+    def repair(self, now: float) -> None:
+        if not self.hold:
+            self.hold, self.until = "repair", now + 900  # ended by the queue; the time is only a safety net
+
+    def repaired(self) -> None:
+        if self.hold == "repair":
+            self.hold, self.until = "", 0.0
+
+    def broken(self, now: float) -> None:
+        if self.hold == "repair":
+            self.hold, self.until = "broken", now + NO_REPAIR_WAIT
+
     def back_online(self) -> None:
         if self.hold == "offline":
             self.hold, self.until = "", 0.0
 
     def try_now(self) -> None:
         """End a hold early because the user asked."""
-        if self.hold in ("slow", "signin"):
+        if self.hold in ("slow", "signin", "broken"):
             self.probing = True
         self.hold, self.until = "", 0.0
 
@@ -142,6 +157,6 @@ class Pace:
         each = sum(self._took) / len(self._took) / max(1, min(workers, count))
         fast = min(waiting, max(0, FREE_PER_HOUR - self._used(now))) if self._settings.easy_on_youtube else waiting
         left = (fast + running) * each + (waiting - fast) * max(GAP, each)
-        if self.hold and self.hold != "offline":
+        if self.hold in ("slow", "signin", "broken"):
             left += max(0.0, self.until - now)
         return max(1, round(left))

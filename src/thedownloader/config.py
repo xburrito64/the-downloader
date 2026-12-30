@@ -31,6 +31,8 @@ class Settings:
     max_parallel_downloads: int = 2
     # After many downloads within an hour, leave a short break between songs, so YouTube does not block this PC
     easy_on_youtube: bool = True
+    # Get newer versions of the engine (yt-dlp, ytmusicapi) by itself, see mechanic.py
+    renew_engine: bool = True
 
     # Leave empty to find the programs automatically
     ffmpeg_path: str = ""

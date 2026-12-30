@@ -1,6 +1,7 @@
-# Python (.python is the app's own copy of Python, see updater.py)
+# Python (.python is the app's own copy of Python, see updater.py; .engine holds newer engines, see engine.py)
 .venv/
 .python/
+.engine/
 __pycache__/
 *.pyc
 dist/

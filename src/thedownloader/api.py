@@ -29,6 +29,7 @@ from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
 from . import APP_NAME, config, covers, spotify_auth, startup, updater
+from .mechanic import Trouble
 from .providers import soundcloud
 from .providers.base import ProviderError, Resolved
 from .providers.youtube import LOGIN_SOURCES, test_login
@@ -140,10 +141,14 @@ class AppState:
         self.token = token
         self.hub = EventHub()
         self.queue = DownloadQueue(store, {p.name: p for p in providers}, settings, self.hub.publish)
+        self.mechanic = None  # keeps the engine new; missing in most tests
         self._resolved: OrderedDict[int, tuple[str, Resolved]] = OrderedDict()
         self._next_resolve_id = 1
         self._lock = threading.Lock()
         self.spotify_login_state = "idle"  # "idle", "waiting", "done" or an error message
+
+    def use_mechanic(self, mechanic) -> None:
+        self.mechanic = self.queue.mechanic = mechanic
 
     def remember(self, provider_name: str, resolved: Resolved) -> int:
         with self._lock:
@@ -491,6 +496,26 @@ def create_app(state: AppState) -> Starlette:
         webbrowser.open(video_id if soundcloud.is_track(video_id) else f"https://music.youtube.com/watch?v={video_id}")
         return {"ok": True}
 
+    # ---- the engine --------------------------------------------------------
+
+    def get_engine(_request: Request, _body: dict):
+        if state.mechanic is None:
+            raise ApiError(404, "This copy does not renew its engine.")
+        return state.mechanic.report()
+
+    def engine_action(request: Request, _body: dict):
+        """"look" for a newer engine now, or go "back" to the one before. Answers with a sentence."""
+        if state.mechanic is None:
+            raise ApiError(404, "This copy does not renew its engine.")
+        action = request.path_params["action"]
+        if action not in ("look", "back"):
+            raise ApiError(404, "Unknown action.")
+        try:
+            said = state.mechanic.look(asked=True) if action == "look" else state.mechanic.back()
+        except Trouble as exc:
+            raise ApiError(422, str(exc)) from None
+        return {"said": said, **state.mechanic.report()}
+
     def update_check(_request: Request, _body: dict):
         try:
             return updater.check()
@@ -593,7 +618,11 @@ def create_app(state: AppState) -> Starlette:
     async def lifespan(_app: Starlette):
         state.hub.attach(asyncio.get_running_loop())
         state.queue.start()
+        if state.mechanic is not None:
+            state.mechanic.start()
         yield
+        if state.mechanic is not None:
+            state.mechanic.close()
         # Running downloads go back to the queue and continue at the next start.
         await run_in_threadpool(state.queue.close)
 
@@ -616,6 +645,8 @@ def create_app(state: AppState) -> Starlette:
         route("/api/jobs/{job_id:int}/rematch", "POST", job_rematch, with_body=True),  # before the general one below
         route("/api/jobs/{job_id:int}/{action}", "POST", job_action),
         route("/api/listen", "POST", listen, with_body=True),
+        route("/api/engine", "GET", get_engine),
+        route("/api/engine/{action}", "POST", engine_action),
         route("/api/update", "GET", update_check),
         route("/api/youtube-login/test", "POST", youtube_login_test),
         route("/api/update", "POST", update_start),

@@ -1602,3 +1602,22 @@ First stage of a bigger improvement plan. Built on a branch of its own and moved
 **Tested:** all 53 checks. A pretend playlist of 1,500 songs never passes 300 in any hour. In the window with a pretend YouTube: block, Try now, no internet, login wall, short breaks, time left, the Settings switch. For real: two videos read without warnings, up to 4K; four songs downloaded while the connection was cut for 12 seconds in the middle, all arrived and were tagged; Other match with a recording that does not exist kept the old song, and with a real one replaced it.
 
 **Not tested:** a real block by YouTube, and several hundred real downloads in a row. Trying that could get the owner's connection blocked.
+
+### Dec 30, 2026: The app repairs itself
+
+Second stage of the improvement plan. Until now a copy of the app got a newer engine only when a new version of the app was pushed. When YouTube changes something, that is too late.
+
+**How it works**
+- `engine.py`: the libraries that break (yt-dlp with its helper, and ytmusicapi) can be used from the project's `.engine` folder instead of the installed ones. Nothing in the installation is touched, so **Update and restart** and `uv.lock` are not affected, and going back is only pointing at another folder. They are plain Python, so they are exchanged while the app is open, in a moment in which nobody uses them.
+- `trial.py`: every version is tried for real before it is used, in a process of its own: it has to get the first bytes of a well-known video, or find a well-known song. "YouTube did not answer" is not a verdict.
+- `mechanic.py`, **routine:** once a day, a version that has been out for at least three days is fetched, tried and used when nothing is downloading. The three days let others find its mistakes.
+- `mechanic.py`, **repair:** when a download fails in a way that could be the engine (refused, an error nobody has a sentence for, or three "no longer available" in a row), the queue waits and the engine is tried. If it works, it was only that download, and it fails as before. If not, the first of these that passes its trial is used: the newest version (without the three days), the one used before, the makers' newest test version. If nothing helps, the queue waits and looks again every hour.
+- Versions come from PyPI, where the installed ones came from too, and are checked against the checksum given there. If the app itself brings something newer, the folder is dropped.
+
+**In the window:** the Queue says "The app is checking itself", and the mushrooms and the mascot swing little hammers. Settings has an **Engine** section: the version in use, what happened to it and when, **Look for a newer one**, **Back to ...**, and a choice between "Renews itself" and "Only when I ask". A repair happens either way.
+
+**Also fixed:** pressing pause or cancel at the very moment a blocked download went back in line could get lost (from the round before, found by running the checks many times at once).
+
+**Tested:** 77 checks, six runs at the same time, all green. For real, with YouTube and PyPI, each with two songs that arrived afterwards: a newer engine that is broken (went back to the one before in about 10 seconds), and an old engine that is broken (fetched 2026.12.12 and went on). The daily look for real: the song search went from 1.12.3 to 1.12.5 while the app kept running, and back. In the window with a pretend breakage: repair, no repair yet, Settings.
+
+**Not tested:** a real change by YouTube. The breakages were made by hand.

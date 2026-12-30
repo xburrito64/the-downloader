@@ -7,6 +7,7 @@ audio is then downloaded like a YouTube recording and tagged from Spotify.
 
 import re
 
+from .. import engine
 from ..matching import Candidate, score
 from .base import Item, ProviderError
 from .youtube import _QuietLogger
@@ -40,6 +41,7 @@ def is_track(match_id: str) -> bool:
     return bool(_STORED.match(match_id))
 
 
+@engine.using
 def candidate(item: Item, link: str) -> Candidate:
     """Read a pasted SoundCloud track and score it against the Spotify song."""
     import yt_dlp

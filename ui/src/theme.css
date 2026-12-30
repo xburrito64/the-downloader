@@ -28,7 +28,7 @@
   --veil-thin: rgba(6, 52, 32, .15);    /* the same on an empty screen, where the forest is the picture */
   --dusk: rgba(10, 14, 58, .66); --dusk-low: rgba(16, 14, 62, .42);   /* over the forest while the queue has to wait */
   --grass: #1d7a45;                     /* tufts at the foot of a sign, the picture's own grass colour */
-  --wood: #5c3520; --wood-lit: #7d4a2a; --wood-dark: #27140c;  /* signs */
+  --wood: #5c3520; --wood-lit: #7d4a2a; --wood-dark: #27140c; --handle: #d9a066;  /* signs */
 
   --font-display: "Jersey 15", "Courier New", monospace;
   --font-body: "Nunito", "Segoe UI", system-ui, sans-serif;

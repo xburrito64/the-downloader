@@ -10,6 +10,7 @@ import unicodedata
 from dataclasses import dataclass
 from difflib import SequenceMatcher
 
+from . import engine
 from .providers.base import Item
 
 # Words that mark a different version of a song. A candidate that has one of
@@ -223,18 +224,21 @@ class _Found:
 class Matcher:
     def __init__(self) -> None:
         self._ytm = None
+        self._made_with = 0
 
     @property
     def _client(self):
-        if self._ytm is None:
+        if self._ytm is None or self._made_with != engine.generation:
             from ytmusicapi import YTMusic  # loaded on first use
 
+            self._made_with = engine.generation
             self._ytm = YTMusic()
         return self._ytm
 
     def _search(self, query: str, kind: str, limit: int) -> list[dict]:
         return self._client.search(query, filter=kind, limit=limit) or []
 
+    @engine.using
     def candidates(self, item: Item, limit: int = 8) -> list[Candidate]:
         """Possible sources for a track, best first. Raises on network errors."""
         query = f"{item.artist.split(', ')[0]} {item.title}".strip()
@@ -248,6 +252,7 @@ class Matcher:
             self._same_channel(item, found)
         return found.sorted()
 
+    @engine.using
     def search(self, item: Item, query: str, limit: int = 10) -> list[Candidate]:
         """The search typed into Other match: words, or a pasted YouTube / YouTube Music link.
 

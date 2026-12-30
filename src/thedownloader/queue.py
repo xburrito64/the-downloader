@@ -14,7 +14,8 @@ from pathlib import Path
 
 from . import naming, pacing, tagging
 from .config import Settings
-from .errors import CONNECTION, LOGIN_UNREADABLE, NO_MATCH, SIGN_IN, SLOW_DOWN, explain
+from .errors import CONNECTION, LOGIN_UNREADABLE, NO_MATCH, REMOVED, SEARCH_FAILED, SIGN_IN, SLOW_DOWN, explain, suspicious
+from .providers import soundcloud
 from .providers.base import DownloadOptions, Item, Progress, ProviderError, Stopped
 from .store import ACTIVE, Job, Store
 
@@ -37,6 +38,7 @@ class Added:
 
 
 class DownloadQueue:
+    trust_engine = 600.0  # seconds after a check in which further failures are ordinary ones
     retry_delay = 3.0  # seconds to wait before the one automatic second attempt
 
     def __init__(self, store: Store, providers: dict, settings: Settings, listener: Listener | None = None) -> None:
@@ -57,6 +59,10 @@ class DownloadQueue:
         self._last_pace: dict = {}
         self._before: dict[int, tuple[str, float]] = {}  # song getting another match -> its old match and date
         self.online = pacing.online  # replaced in the tests
+        self.mechanic = None  # set by the app: checks and repairs the engine (mechanic.py)
+        self._cleared: set[int] = set()  # jobs whose failure was looked into: the engine was fine
+        self._engine_fine = 0.0  # when the engine was last found to be fine
+        self._gone_in_a_row = 0  # "no longer available", with nothing getting through in between
 
     # ---- events ----------------------------------------------------------
 
@@ -83,7 +89,7 @@ class DownloadQueue:
             return {
                 "type": "pace",
                 "hold": hold,
-                "until": self._pace.until if hold and hold != "offline" else 0,
+                "until": self._pace.until if hold in ("slow", "signin", "broken") else 0,
                 "easy": bool(waiting) and self._pace.easy(now),
                 "seconds_left": self._pace.seconds_left(waiting, running, self._limit, now),
             }
@@ -158,7 +164,8 @@ class DownloadQueue:
         """After something was taken out of the queue: with nothing left to wait for, a hold ends."""
         with self._wake:
             if self._running == 0 and self._store.count(("queued",)) == 0:
-                self._pace.reset()
+                if self._pace.hold != "repair":  # that ends by itself
+                    self._pace.reset()
         self._tell_pace()
 
     def _pause(self, job_id: int) -> None:
@@ -382,6 +389,7 @@ class DownloadQueue:
         with self._wake:
             probing = self._pace.probing
             self._pace.got_through()
+            self._gone_in_a_row = 0
             if probing:
                 self._wake.notify_all()  # the others need not wait any longer
 
@@ -412,7 +420,7 @@ class DownloadQueue:
         except OSError as exc:
             self._end_failed(job, explain(str(exc)))
         except Exception as exc:
-            self._end_failed(job, explain(f"Unexpected error: {exc}"))
+            self._end_refused(job, ProviderError(explain(f"Unexpected error: {exc}")))
         else:
             self._before.pop(job.id, None)
             with self._wake:
@@ -486,6 +494,8 @@ class DownloadQueue:
             self._back_in_line(job)
             if verdict == "give up":
                 self._pause_rest("YouTube has been blocking downloads for hours")
+        elif self._ask_mechanic(job, reason):
+            self._back_in_line(job)
         else:
             self._end_failed(job, reason)
             if reason == LOGIN_UNREADABLE:
@@ -493,12 +503,64 @@ class DownloadQueue:
                 # would only make the rest of the list fail one by one.
                 self._pause_rest("The YouTube login could not be read (close the browser, or change Settings > YouTube login)")
 
+    # ---- a broken engine -------------------------------------------------
+
+    def _ask_mechanic(self, job: Job, reason: str) -> bool:
+        """When a failure looks like a broken engine: hold the queue and have it checked. True when this
+        download goes back in line for that. False: an ordinary failure."""
+        if self.mechanic is None or soundcloud.is_track(job.item.match_id):
+            return False
+        with self._wake:
+            if reason == REMOVED:
+                # One removed video is nothing. Three in a row, with nothing getting through, are a pattern.
+                self._gone_in_a_row += 1
+                if self._gone_in_a_row < 3:
+                    return False
+            elif not suspicious(reason):
+                return False
+            if self._pace.hold == "repair":
+                return True
+            if self._pace.hold or job.id in self._cleared or time.time() - self._engine_fine < self.trust_engine:
+                return False
+            self._gone_in_a_row = 0
+            self._pace.repair(time.time())
+        part = "ytmusicapi" if reason.startswith(SEARCH_FAILED) else "yt-dlp"
+        threading.Thread(target=self._examine, args=(job.id, part), name="examine", daemon=True).start()
+        self._tell_pace()
+        return True
+
+    def _examine(self, job_id: int, part: str) -> None:
+        try:
+            verdict = self.mechanic.examine(part)
+        except Exception:
+            verdict = "fine"  # it could not be found out; then the download fails like any other
+        with self._wake:
+            if verdict == "broken":
+                self._pace.broken(time.time())
+            else:
+                self._pace.repaired()
+            if verdict == "fine":
+                self._cleared.add(job_id)
+                self._engine_fine = time.time()
+            self._wake.notify_all()
+        if verdict == "repaired":
+            self._emit({"type": "notice", "kind": "good",
+                        "text": "YouTube changed something, and the app repaired itself. The queue carries on."})
+        self._settle()
+
     def _back_in_line(self, job: Job) -> None:
         """Not this download's fault: it stays in the queue, unless it was paused or cancelled meanwhile."""
-        if self._stop_reason.get(job.id):
+        with self._wake:
+            stopped = bool(self._stop_reason.get(job.id))
+            if not stopped:
+                # Both in one step: a pause or cancel pressed right now finds a waiting download, not a
+                # running one that is about to forget about it.
+                self._stop_reason.pop(job.id, None)
+                back = self._store.set_status(job.id, "queued")
+        if stopped:
             self._end_stopped(job)
         else:
-            self._emit_job(self._store.set_status(job.id, "queued"))
+            self._emit_job(back)
 
     def _pause_rest(self, why: str) -> None:
         paused = self.pause_all()

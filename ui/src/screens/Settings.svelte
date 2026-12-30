@@ -1,5 +1,6 @@
 <script>
   import { api, windowApi } from "../lib/api.js";
+  import { day } from "../lib/format.js";
   import { app, attempt, checkForUpdate, notify, refreshStatus, saveSettings } from "../lib/state.svelte.js";
 
   const loginChoices = [["", "Off"], ["firefox", "Firefox"], ["chrome", "Chrome"], ["edge", "Edge"], ["opera", "Opera"],
@@ -22,6 +23,25 @@
     testing = true;
     loginResult = await attempt(api.testYoutubeLogin);
     testing = false;
+  }
+
+  // The engine: what is in use, what happened to it, and the two buttons.
+  let motor = $state(null);
+  let motorBusy = $state("");
+  let motorSaid = $state("");
+  $effect(() => {
+    app.engineVersion;
+    api.engine().then((report) => (motor = report), () => (motor = null));
+  });
+  async function motorAction(action) {
+    motorBusy = action;
+    motorSaid = "";
+    const answer = await attempt(() => api.engineAction(action));
+    motorBusy = "";
+    if (answer) {
+      motor = answer;
+      motorSaid = answer.said;
+    }
   }
 
   let updating = $state(false);
@@ -240,6 +260,33 @@
       </div>
     </section>
 
+    {#if motor}
+      <section>
+        <h2>Engine</h2>
+        <p class="hint">
+          The engine (yt-dlp) is the part that talks to YouTube. YouTube changes often, so the engine has to keep up.
+          In use: version {motor.version}.
+        </p>
+        <div class="line wrap">
+          <span class="seg" role="group" aria-label="Who renews the engine">
+            <button aria-pressed={app.settings.renew_engine} onclick={() => set("renew_engine", true)}>Renews itself</button>
+            <button aria-pressed={!app.settings.renew_engine} onclick={() => set("renew_engine", false)}>Only when I ask</button>
+          </span>
+          <span class="hint">Every newer version is tested first. If downloads stop working because of the engine, the app repairs it either way.</span>
+        </div>
+        <div class="line wrap">
+          <button class="key" onclick={() => motorAction("look")} disabled={Boolean(motorBusy)}>{motorBusy === "look" ? "Looking and testing" : "Look for a newer one"}</button>
+          {#if motor.back_to}<button class="key" onclick={() => motorAction("back")} disabled={Boolean(motorBusy)}>{motorBusy === "back" ? "Going back" : `Back to ${motor.back_to}`}</button>{/if}
+          {#if motorSaid}<span class="hint">{motorSaid}</span>{/if}
+        </div>
+        {#if motor.log.length}
+          <ul class="diary">
+            {#each motor.log as entry (entry.at)}<li><b>{day(entry.at)}</b> {entry.text}</li>{/each}
+          </ul>
+        {/if}
+      </section>
+    {/if}
+
     <section>
       <h2>Updates</h2>
       <p class="hint">
@@ -303,6 +350,8 @@
   .checks strong { color: var(--ink); }
   .checks em { font-style: normal; color: var(--ink); }
   .head .big { font-size: 24px; padding: 8px 18px 10px; box-shadow: 0 5px 0 var(--edge); }
+  .diary { list-style: none; margin: 0; padding: 0 0 0 14px; display: grid; gap: 4px; font-size: 14px; color: var(--ink-soft); box-shadow: inset 3px 0 0 var(--raised); }
+  .diary b { color: var(--ink); font-weight: 700; margin-right: 6px; }
   .bad { color: var(--rose); font-weight: 700; }
   code.grow { flex: 1; min-width: 0; }
   .big.small { font-size: 24px; padding: 8px 18px 10px; }
