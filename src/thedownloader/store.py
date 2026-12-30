@@ -39,6 +39,31 @@ CREATE TABLE IF NOT EXISTS jobs (
     created_at    REAL NOT NULL,
     finished_at   REAL NOT NULL DEFAULT 0
 );
+-- Where songs are (collection.py). Only a memory of what was seen: it can be lost without harm.
+CREATE TABLE IF NOT EXISTS files (
+    path    TEXT PRIMARY KEY COLLATE NOCASE,
+    place   TEXT NOT NULL,
+    size    INTEGER NOT NULL,
+    mtime   REAL NOT NULL,
+    read    INTEGER NOT NULL DEFAULT 0,
+    isrc    TEXT NOT NULL DEFAULT '',
+    seconds INTEGER NOT NULL DEFAULT 0,
+    source  TEXT NOT NULL DEFAULT ''
+);
+-- Playlists and albums that were downloaded, known by their ID, so a new name changes nothing.
+CREATE TABLE IF NOT EXISTS playlists (
+    provider  TEXT NOT NULL,
+    source_id TEXT NOT NULL,
+    kind      TEXT NOT NULL,
+    title     TEXT NOT NULL,
+    cover_url TEXT NOT NULL,
+    folder    TEXT NOT NULL,             -- its folder in the download folder
+    home      TEXT NOT NULL DEFAULT '',  -- its folder in the music folder, once something was put away
+    items     TEXT NOT NULL,             -- its songs in order: [{"id", "isrc", "title", "artist", "seconds"}]
+    left_out  TEXT NOT NULL,             -- what cannot be downloaded: [{"title", "why"}]
+    seen_at   REAL NOT NULL,
+    PRIMARY KEY (provider, source_id)
+);
 CREATE INDEX IF NOT EXISTS jobs_by_source ON jobs (provider, source_id, mode);
 CREATE INDEX IF NOT EXISTS jobs_by_status ON jobs (status);
 """
@@ -62,6 +87,7 @@ class Job:
     file_path: str
     created_at: float
     finished_at: float
+    copy_of: str = ""  # a file of the same song: this job copies it instead of downloading
 
     def summary(self) -> dict:
         """What the UI needs to show a row."""
@@ -100,6 +126,7 @@ def _to_job(row: sqlite3.Row) -> Job:
         file_path=row["file_path"],
         created_at=row["created_at"],
         finished_at=row["finished_at"],
+        copy_of=row["copy_of"],
     )
 
 
@@ -161,6 +188,9 @@ class Store:
             self._db.execute("PRAGMA journal_mode=WAL")  # readers never block the writer
             self._db.execute("PRAGMA synchronous=NORMAL")
             self._db.executescript(_SCHEMA)
+            if "copy_of" not in [row["name"] for row in self._db.execute("PRAGMA table_info(jobs)")]:
+                # Added on Dec 30, 2026. Older versions of the app do not mind the extra column.
+                self._db.execute("ALTER TABLE jobs ADD COLUMN copy_of TEXT NOT NULL DEFAULT ''")
 
     def _check(self) -> bool:
         try:
@@ -222,14 +252,15 @@ class Store:
     # ---- writing ---------------------------------------------------------
 
     def add(self, item: Item, mode: str, audio_format: str, video_quality: str, target: str,
-            group_title: str = "", status: str = "queued", file_path: str = "") -> Job:
+            group_title: str = "", status: str = "queued", file_path: str = "", copy_of: str = "") -> Job:
         now = time.time()
         with self._lock:
             cursor = self._db.execute(
                 "INSERT INTO jobs (provider, source_id, mode, audio_format, video_quality, title, artist, group_title,"
-                " item_json, target, status, file_path, created_at, finished_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                " item_json, target, status, file_path, created_at, finished_at, copy_of) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (item.provider, item.source_id, mode, audio_format, video_quality, item.title, item.artist, group_title,
-                 json.dumps(asdict(item)), target, status, file_path, now, now if status in FINISHED else 0),
+                 json.dumps(asdict(item)), target, status, file_path, now, now if status in FINISHED else 0,
+                 copy_of),
             )
             row = self._db.execute("SELECT * FROM jobs WHERE id = ?", (cursor.lastrowid,)).fetchone()
         return _to_job(row)
@@ -243,6 +274,61 @@ class Store:
                 f"(SELECT id FROM jobs WHERE status = 'queued' ORDER BY id IN ({marks}), id LIMIT 1) RETURNING *", last
             ).fetchall()  # read to the end, so the statement finishes and the change is committed at once
         return _to_job(row[0]) if row else None
+
+    def claim_copy(self) -> Job | None:
+        """Take the oldest queued job that only copies a file. These need no YouTube, so they never wait."""
+        with self._lock:
+            row = self._db.execute("UPDATE jobs SET status = 'running', error = '' WHERE id = (SELECT id FROM jobs WHERE"
+                                   " status = 'queued' AND copy_of <> '' ORDER BY id LIMIT 1) RETURNING *").fetchall()
+        return _to_job(row[0]) if row else None
+
+    def set_copy(self, job_id: int, path: str) -> None:
+        with self._lock:
+            self._db.execute("UPDATE jobs SET copy_of = ? WHERE id = ?", (path, job_id))
+
+    def offer_copy(self, done: Job) -> None:
+        """A song arrived: the same song waiting for another playlist is copied instead of downloaded again.
+        Not where a different recording was picked by hand, or the song is to be fetched anew."""
+        with self._lock:
+            self._db.execute(
+                "UPDATE jobs SET copy_of = ? WHERE provider = ? AND source_id = ? AND mode = 'audio' AND audio_format = ?"
+                " AND status IN ('queued','paused') AND file_path = '' AND copy_of = '' AND target <> ?"
+                " AND json_extract(item_json, '$.match_id') IN ('', ?)",
+                (done.file_path, done.provider, done.source_id, done.audio_format, done.target, done.item.match_id))
+
+    def move_files(self, moves: list[tuple[str, str]]) -> None:
+        """Files got a new place: every entry that names one follows, and so do copies still to be made."""
+        with self._lock:
+            self._db.execute("BEGIN")
+            for old, new in moves:
+                self._db.execute("UPDATE jobs SET file_path = ?, target = CASE WHEN status = 'done' THEN ? ELSE target END"
+                                 " WHERE file_path = ? COLLATE NOCASE", (new, os.path.splitext(new)[0], old))
+                self._db.execute("UPDATE jobs SET copy_of = ? WHERE copy_of = ? COLLATE NOCASE", (new, old))
+            self._db.execute("COMMIT")
+
+    def change_files(self, gone: list[str], news: list[tuple]) -> None:
+        with self._lock:
+            self._db.execute("BEGIN")
+            self._db.executemany("DELETE FROM files WHERE path = ?", [(path,) for path in gone])
+            self._db.executemany("INSERT OR REPLACE INTO files (path, place, size, mtime, read, isrc, seconds, source)"
+                                 " VALUES (?,?,?,?,?,?,?,?)", news)
+            self._db.execute("COMMIT")
+
+    def save_playlist(self, provider: str, source_id: str, kind: str, title: str, cover_url: str, folder: str,
+                      items: list[Item], left_out: list[dict]) -> None:
+        songs = [{"id": item.source_id, "isrc": item.isrc, "title": item.title, "artist": item.artist,
+                  "seconds": item.duration_seconds} for item in items]
+        with self._lock:
+            self._db.execute(
+                "INSERT INTO playlists (provider, source_id, kind, title, cover_url, folder, items, left_out, seen_at)"
+                " VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT (provider, source_id) DO UPDATE SET kind = excluded.kind,"
+                " title = excluded.title, cover_url = excluded.cover_url, folder = excluded.folder, items = excluded.items,"
+                " left_out = excluded.left_out, seen_at = excluded.seen_at",
+                (provider, source_id, kind, title, cover_url, folder, json.dumps(songs), json.dumps(left_out), time.time()))
+
+    def set_home(self, provider: str, source_id: str, home: str) -> None:
+        with self._lock:
+            self._db.execute("UPDATE playlists SET home = ? WHERE provider = ? AND source_id = ?", (home, provider, source_id))
 
     def set_status(self, job_id: int, status: str, error: str = "", file_path: str | None = None,
                    only_if: tuple[str, ...] | None = None, finished_at: float | None = None) -> Job | None:
@@ -295,6 +381,45 @@ class Store:
             ).fetchone()
         return _to_job(row) if row else None
 
+    def saved_files(self, provider: str, source_id: str, mode: str) -> list[str]:
+        """Every place a thing was saved to, the newest first. The files may be gone since."""
+        with self._lock:
+            rows = self._db.execute("SELECT file_path FROM jobs WHERE provider = ? AND source_id = ? AND mode = ?"
+                                    " AND status = 'done' AND file_path <> '' ORDER BY id DESC",
+                                    (provider, source_id, mode)).fetchall()
+        return list(dict.fromkeys(row[0] for row in rows))
+
+    def active_for(self, provider: str, source_id: str, mode: str) -> list[Job]:
+        with self._lock:
+            rows = self._db.execute("SELECT * FROM jobs WHERE provider = ? AND source_id = ? AND mode = ?"
+                                    " AND status IN ('queued','running','paused') ORDER BY id DESC",
+                                    (provider, source_id, mode)).fetchall()
+        return [_to_job(row) for row in rows]
+
+    def busy_files(self) -> list[str]:
+        """Files (and names without ending) that downloads in the queue are using or about to write."""
+        with self._lock:
+            rows = self._db.execute("SELECT file_path, target, copy_of FROM jobs"
+                                    " WHERE status IN ('queued','running','paused')").fetchall()
+        return [path for row in rows for path in row if path]
+
+    def files(self) -> list[tuple]:
+        with self._lock:
+            return [tuple(row) for row in self._db.execute(
+                "SELECT path, place, size, mtime, read, isrc, seconds, source FROM files")]
+
+    def _playlist(self, where: str, values: tuple) -> dict | None:
+        with self._lock:
+            row = self._db.execute(f"SELECT * FROM playlists WHERE {where}", values).fetchone()
+        return {**dict(row), "items": json.loads(row["items"]), "left_out": json.loads(row["left_out"])} if row else None
+
+    def playlist(self, provider: str, source_id: str) -> dict | None:
+        return self._playlist("provider = ? AND source_id = ?", (provider, source_id))
+
+    def playlist_in(self, provider: str, folder: str) -> dict | None:
+        """The playlist that has this folder in the download folder."""
+        return self._playlist("provider = ? AND folder = ? COLLATE NOCASE ORDER BY seen_at DESC LIMIT 1", (provider, folder))
+
     def target_used_by_other(self, target: str, provider: str, source_id: str) -> bool:
         """True when a different item already uses this file name."""
         with self._lock:
@@ -317,9 +442,14 @@ class Store:
     def finished_since(self, moment: float) -> list[float]:
         """When downloads ended, for all that did after a moment, oldest first."""
         with self._lock:
-            rows = self._db.execute("SELECT finished_at FROM jobs WHERE status IN ('done','failed') AND finished_at > ?"
+            rows = self._db.execute("SELECT finished_at FROM jobs WHERE status IN ('done','failed') AND copy_of = '' AND finished_at > ?"
                                     " ORDER BY finished_at", (moment,)).fetchall()
         return [row[0] for row in rows]
+
+    def count_downloads(self) -> int:
+        """Queued jobs that need YouTube, without those that only copy a file."""
+        with self._lock:
+            return self._db.execute("SELECT COUNT(*) FROM jobs WHERE status = 'queued' AND copy_of = ''").fetchone()[0]
 
     def count(self, statuses: tuple[str, ...]) -> int:
         marks = ",".join("?" * len(statuses))

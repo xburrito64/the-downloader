@@ -21,6 +21,41 @@
 
   const pickedCount = $derived(found ? found.items.reduce((n, item) => n + (picked[item.index] ? 1 : 0), 0) : 0);
   const canVideo = $derived(found?.provider === "youtube");
+  // What the playlist holds that needs no download or cannot have one, said once above the cards.
+  const count = (state) => found.items.reduce((n, item) => n + (item.already === state ? 1 : 0), 0);
+  const have = $derived(found ? count("downloaded") : 0);
+  const copies = $derived(found ? count("elsewhere") : 0);
+  const onPhone = $derived(found ? count("on phone") : 0);
+  const fresh = $derived(found ? count("") : 0);
+  const leftOut = $derived(found?.left_out ?? []);
+  let showLeftOut = $state(false);
+  const reasons = $derived.by(() => {
+    const kinds = new Map();
+    for (const { title, why } of leftOut) {
+      if (!kinds.has(why)) kinds.set(why, { why, count: 0, titles: [] });
+      const kind = kinds.get(why);
+      kind.count++;
+      if (title) kind.titles.push(title);
+    }
+    return [...kinds.values()];
+  });
+  const because = {
+    "podcast episode": ["podcast episode", "podcast episodes", "only songs can be matched"],
+    "own file": ["file of your own", "files of your own", "they are on your PC already, not on Spotify"],
+    "no longer on Spotify": ["song Spotify no longer has", "songs Spotify no longer has", "Spotify doesn't say which"],
+    "deleted video": ["deleted video", "deleted videos", "YouTube doesn't say which"],
+    "private video": ["private video", "private videos", "YouTube doesn't say which"],
+  };
+  const labels = { downloaded: "Have it", elsewhere: "Copy", "on phone": "On phone", "in queue": "In queue" };
+  function explain(item) {
+    switch (item.already) {
+      case "downloaded": return item.where ? `You have it in ${item.where}.` : "You have it.";
+      case "elsewhere": return `You have it in ${item.where}. It is copied from there, not downloaded.`;
+      case "on phone": return "It is on your phone, but not on this PC. Pick it to download it here too.";
+      default: return null;
+    }
+  }
+
   const kindLabel = $derived(found ? `${found.provider === "spotify" ? "Spotify" : "YouTube"} ${found.kind}` : "");
 
   async function read() {
@@ -34,7 +69,9 @@
       const result = await api.resolve(text);
       const next = {};
       // Things that are already here start unpicked, so pressing Download never fetches them twice by accident.
-      for (const item of result.items) next[item.index] = !item.already;
+      // A song from another playlist's folder is picked: it only gets copied, so this folder is complete too.
+      for (const item of result.items) next[item.index] = !item.already || item.already === "elsewhere";
+      showLeftOut = false;
       picked = next;
       found = result;
       if (result.provider === "spotify") mode = "audio";
@@ -72,7 +109,7 @@
       audio_format: audioFormat,
       video_quality: videoQuality,
       // Picking something that was downloaded before means "get it again".
-      force: chosen.some((item) => item.already === "downloaded"),
+      force: chosen.filter((item) => item.already === "downloaded").map((item) => item.index),
     }));
     adding = false;
     if (!result) return;
@@ -81,7 +118,8 @@
     app.settings.audio_format = audioFormat;
     app.settings.video_quality = videoQuality;
     const skipped = result.skipped ? ` ${plural(result.skipped, "item")} skipped (already in the queue).` : "";
-    notify(`${plural(result.queued, "download")} added to the queue.${skipped}`, result.queued ? "good" : "info");
+    const copied = result.copied ? ` ${result.copied === 1 ? "1 of them is" : `${result.copied} of them are`} copied from your other folders.` : "";
+    notify(`${plural(result.queued, "song")} added to the queue.${copied}${skipped}`, result.queued ? "good" : "info");
     if (result.queued) {
       found = null;
       link = "";
@@ -131,17 +169,40 @@
       {/if}
     </div>
 
+    {#if have || copies || onPhone || leftOut.length || (found.home && found.home !== found.title)}
+      <div class="facts">
+        {#if have || copies || onPhone}
+          <span><b>{fresh}</b> new</span>
+          {#if have}<span><b>{have}</b> you have</span>{/if}
+          {#if copies}<span title="You have them in another playlist's folder. They are copied, not downloaded."><b>{copies}</b> to copy</span>{/if}
+          {#if onPhone}<span title="Not on this PC, so they are not picked."><b>{onPhone}</b> only on your phone</span>{/if}
+        {/if}
+        {#if found.home}<span class="home" title="This playlist's folder in your music folder">Lives in <em>{found.home}</em></span>{/if}
+        {#if leftOut.length}
+          <button class="out" aria-expanded={showLeftOut} onclick={() => (showLeftOut = !showLeftOut)}>{leftOut.length} left out</button>
+        {/if}
+      </div>
+      {#if showLeftOut}
+        <ul class="why">
+          {#each reasons as { why, count, titles } (why)}
+            {@const [one, many, note] = because[why] ?? [why, why, ""]}
+            <li><b>{count} {count === 1 ? one : many}</b>{#if titles.length}: {titles.join(", ")}{:else if note}{` (${note})`}{/if}</li>
+          {/each}
+        </ul>
+      {/if}
+    {/if}
+
     <div class="hand" class:dealt class:dealing>
       <VirtualGrid items={found.items} itemWidth={canVideo ? 216 : 140} itemHeight={canVideo ? 206 : 218} gap={16} keyOf={(item) => item.index}>
         {#snippet cell(item)}
-          <button class="card" class:wide={canVideo} class:off={!picked[item.index]} aria-pressed={Boolean(picked[item.index])}
+          <button class="card" title={explain(item)} class:wide={canVideo} class:off={!picked[item.index]} aria-pressed={Boolean(picked[item.index])}
             style:--delay="{Math.min(item.index, 12) * 35}ms"
             onclick={() => (picked[item.index] = !picked[item.index])} onpointermove={tilt} onpointerleave={settle}>
             <Cover url={item.cover_url} label={item.title} wide={canVideo} />
             <h4 title={item.title}>{item.title}</h4>
             <p>{item.artist || " "}</p>
             <span class="foot">
-              <span>{item.already === "downloaded" ? "Have it" : item.already === "in queue" ? "In queue" : duration(item.duration_seconds)}</span>
+              <span>{labels[item.already] ?? duration(item.duration_seconds)}</span>
               <i class="tick"></i>
             </span>
           </button>
@@ -188,6 +249,14 @@
   .chip { background: var(--good); color: var(--on-good); font-weight: 800; font-size: 14px; padding: 4px 12px; border-radius: 999px; }
   .found h3 { font: 400 34px/1 var(--font-display); letter-spacing: .5px; min-width: 0; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .sub { color: var(--ink-soft); margin-right: auto; }
+
+  .facts { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 18px; margin: -6px 10px 0 0; color: var(--ink-soft); font-size: 15px; }
+  .facts b { font: 400 22px/1 var(--font-display); color: var(--good); }
+  .facts em { font-style: normal; font-weight: 800; color: var(--ink); }
+  .out { border: 0; background: none; padding: 0; cursor: pointer; color: var(--sky); font: 700 15px/1.4 var(--font-body); text-decoration: underline; text-underline-offset: 3px; }
+  .why { list-style: none; margin: -6px 10px 0 0; padding: 9px 14px; background: var(--edge); border-radius: var(--r-m); box-shadow: inset 4px 0 0 var(--sky);
+    display: grid; gap: 3px; font-size: 14px; color: var(--ink-soft); max-height: 110px; overflow-y: auto; flex: none; }
+  .why b { color: var(--ink); }
 
   .hand { flex: 1; min-height: 0; display: flex; perspective: 900px; }
   .card {

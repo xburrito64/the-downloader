@@ -16,6 +16,7 @@ from ..errors import LOGIN_UNREADABLE, explain
 from .base import DownloadOptions, Item, Progress, ProviderError, Resolved, Stopped
 
 _HOSTS = {"youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com", "youtu.be"}
+_GONE = {"[Deleted video]": "deleted video", "[Private video]": "private video"}
 _VIDEO_HEIGHTS = {"1080p": 1080, "720p": 720}
 _PROGRESS_INTERVAL = 0.25  # seconds between progress updates sent onward
 _ANSI = re.compile(r"\x1b\[[0-9;]*m")
@@ -187,13 +188,16 @@ class YouTubeProvider:
 
         if info.get("_type") == "playlist":
             entries = [e for e in (info.get("entries") or []) if e and e.get("id")]
-            # Removed and private videos are listed without usable details; leave them out.
-            items = [_to_item(e) for e in entries if e.get("title") not in ("[Deleted video]", "[Private video]")]
+            # Removed and private videos are listed without usable details: not even their old title.
+            items = [_to_item(e) for e in entries if e.get("title") not in _GONE]
+            left_out = [{"title": "", "why": _GONE[e["title"]]} for e in entries if e.get("title") in _GONE]
             return Resolved(
                 kind="playlist",
                 title=info.get("title") or "Playlist",
                 items=items,
                 cover_url=_thumbnail(info) or (items[0].cover_url if items else ""),
+                source_id=info.get("id") or "",
+                left_out=left_out,
             )
         item = _to_item(info)
         return Resolved(kind="video", title=item.title, items=[item], cover_url=item.cover_url)

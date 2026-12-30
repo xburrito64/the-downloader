@@ -28,11 +28,13 @@ from starlette.responses import FileResponse, JSONResponse, Response, StreamingR
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
-from . import APP_NAME, config, covers, spotify_auth, startup, updater
+from . import APP_NAME, config, covers, naming, spotify_auth, startup, updater
+from .collection import Collection, _is_in
 from .mechanic import Trouble
 from .providers import soundcloud
 from .providers.base import ProviderError, Resolved
 from .providers.youtube import LOGIN_SOURCES, test_login
+from .putaway import NoMusicFolder, PutAway
 from .queue import DownloadQueue
 from .store import ACTIVE, Store
 
@@ -141,6 +143,9 @@ class AppState:
         self.token = token
         self.hub = EventHub()
         self.queue = DownloadQueue(store, {p.name: p for p in providers}, settings, self.hub.publish)
+        self.collection = Collection(store, settings, self.hub.publish)
+        self.queue.collection = self.collection
+        self.put_away = PutAway(store, settings, self.collection, self.hub.publish)
         self.mechanic = None  # keeps the engine new; missing in most tests
         self._resolved: OrderedDict[int, tuple[str, Resolved]] = OrderedDict()
         self._next_resolve_id = 1
@@ -165,6 +170,27 @@ class AppState:
         if found is None:
             raise ApiError(404, "This preview is no longer available. Paste the link again.")
         return found
+
+    def folder_of(self, provider: str, resolved: Resolved) -> tuple[str, Path | None]:
+        """The folder of a playlist or album: its name in the download folder, and its folder in the music
+        folder if it has one. A playlist that got a new name on Spotify stays in the folder it has."""
+        if resolved.kind not in ("playlist", "album"):
+            return "", None
+        known = self.store.playlist(provider, resolved.source_id) if resolved.source_id else None
+        if known:
+            folder = known["folder"]
+        else:
+            folder, number = naming.safe_name(resolved.title), 1
+            other = self.store.playlist_in(provider, folder)
+            while resolved.source_id and other and other["source_id"] != resolved.source_id:
+                number += 1  # two playlists with the same name do not share a folder
+                folder = f"{naming.safe_name(resolved.title)} ({number})"
+                other = self.store.playlist_in(provider, folder)
+        return folder, self.collection.home_for(resolved.title, resolved.items, known["home"] if known else "")
+
+    def keep_playlist(self, provider: str, resolved: Resolved, folder: str) -> None:
+        self.store.save_playlist(provider, resolved.source_id, resolved.kind, resolved.title, resolved.cover_url,
+                                 folder, resolved.items, resolved.left_out)
 
     def provider(self, name: str):
         return next(p for p in self.providers if p.name == name)
@@ -219,6 +245,17 @@ def _apply_settings(settings: config.Settings, body: dict) -> None:
     for key in ("youtube_subdir", "spotify_subdir"):
         if key in changes and (Path(changes[key]).is_absolute() or ".." in Path(changes[key]).parts):
             raise ApiError(422, f"{key} must be a folder name inside the output folder.")
+    if changes.get("music_dir") or (settings.music_dir and "output_dir" in changes):
+        music = Path(changes.get("music_dir", settings.music_dir))
+        downloads = Path(changes.get("output_dir", settings.output_dir))
+        if not music.is_absolute() or not music.is_dir():
+            if "music_dir" in changes:
+                raise ApiError(422, "The music folder could not be found.")
+        elif music.parent == music:
+            raise ApiError(422, "Choose a folder for the music, not a whole drive.")
+        elif os.path.normcase(music) == os.path.normcase(downloads) or _is_in(music, downloads):
+            raise ApiError(422, "The music folder has to be outside the output folder. Songs that are put away move from "
+                                "one to the other.")
     if "mode" in changes and changes["mode"] not in _MODES:
         raise ApiError(422, "mode must be audio or video.")
     if "audio_format" in changes and changes["audio_format"] not in _AUDIO_FORMATS:
@@ -300,6 +337,8 @@ def create_app(state: AppState) -> Starlette:
         _apply_settings(state.settings, body)
         config.save(state.settings, state.settings_file)
         state.queue.set_parallel(state.settings.max_parallel_downloads)  # takes effect at once
+        if "music_dir" in body or "output_dir" in body:
+            state.collection.refresh(force=True)
         if "youtube_login" in body or "youtube_cookies_file" in body:
             state.queue.try_now()  # a login may be just what the queue is waiting for
         return asdict(state.settings)
@@ -344,15 +383,16 @@ def create_app(state: AppState) -> Starlette:
         resolved = provider.resolve(link)
         resolve_id = state.remember(provider.name, resolved)
         mode = "audio" if provider.name == "spotify" else state.settings.mode
+        state.collection.refresh()
+        folder, home = state.folder_of(provider.name, resolved)
+        if folder and resolved.source_id and state.store.playlist(provider.name, resolved.source_id):
+            state.keep_playlist(provider.name, resolved, folder)  # its new name, order and songs
+        homes = state.queue.homes(provider.name, folder, home)
         items = []
         for index, item in enumerate(resolved.items):
-            already = ""
-            if state.store.find(item.provider, item.source_id, mode, ACTIVE):
-                already = "in queue"
-            else:
-                done = state.store.find(item.provider, item.source_id, mode, ("done",))
-                if done and done.file_path and Path(done.file_path).is_file():
-                    already = "downloaded"
+            already, path = state.queue.look_up(item, mode, homes)
+            if not already and mode == "audio" and state.collection.on_phone(item):
+                already = "on phone"
             items.append({
                 "index": index,
                 "title": item.title,
@@ -361,6 +401,7 @@ def create_app(state: AppState) -> Starlette:
                 "duration_seconds": item.duration_seconds,
                 "cover_url": item.cover_url,
                 "already": already,
+                "where": path.parent.name if path else "",
             })
         return {
             "resolve_id": resolve_id,
@@ -370,6 +411,9 @@ def create_app(state: AppState) -> Starlette:
             "cover_url": resolved.cover_url,
             "count": len(items),
             "items": items,
+            "left_out": resolved.left_out,
+            "folder": folder if homes else "",
+            "home": home.name if home and homes else "",
         }
 
     def candidates(request: Request, _body: dict):
@@ -392,10 +436,10 @@ def create_app(state: AppState) -> Starlette:
         audio_format = _choice(body, "audio_format", _AUDIO_FORMATS, "original")
         video_quality = _choice(body, "video_quality", _VIDEO_QUALITIES, "best")
         force = body.get("force", False)
-        if not isinstance(force, bool):
-            raise ApiError(422, "force must be true or false.")
+        if not isinstance(force, bool) and not (isinstance(force, list) and all(_is_int(i) for i in force)):
+            raise ApiError(422, "force must be true, false or a list of items.")
 
-        _provider_name, resolved = state.recall(resolve_id)
+        provider_name, resolved = state.recall(resolve_id)
         total = len(resolved.items)
         indexes = body.get("indexes")  # missing means every item of the link
         if indexes is None:
@@ -414,7 +458,12 @@ def create_app(state: AppState) -> Starlette:
 
         items = [replace(resolved.items[i], match_id=matches.get(i, "")) for i in dict.fromkeys(indexes)]
         group = resolved.title if resolved.kind in ("playlist", "album") else ""
-        added = state.queue.add(items, mode, audio_format, video_quality, group, force=force)
+        if isinstance(force, list):  # these again, although they are there; the others only if they are missing
+            force = {resolved.items[i].source_id for i in force if 0 <= i < total}
+        folder, home = state.folder_of(provider_name, resolved) if group else ("", None)
+        if group and resolved.source_id:
+            state.keep_playlist(provider_name, resolved, folder)
+        added = state.queue.add(items, mode, audio_format, video_quality, group, force=force, folder=folder, home=home)
 
         # Remember the last choice for next time.
         if (state.settings.mode, state.settings.audio_format, state.settings.video_quality) != (mode, audio_format, video_quality):
@@ -422,6 +471,7 @@ def create_app(state: AppState) -> Starlette:
             config.save(state.settings, state.settings_file)
         return {
             "queued": sum(1 for entry in added if entry.result == "queued"),
+            "copied": sum(1 for entry in added if entry.job.copy_of),
             "skipped": sum(1 for entry in added if entry.result != "queued"),
             "jobs": [{**entry.job.summary(), "result": entry.result} for entry in added],
         }
@@ -454,17 +504,70 @@ def create_app(state: AppState) -> Starlette:
         if job is None:
             raise ApiError(404, "No such download.")
         if action == "reveal":
-            # The path comes from the history, never from the request.
-            if not job.file_path or not Path(job.file_path).is_file():
+            # The path comes from the history or the music folder, never from the request.
+            path = _file_of(job)
+            if path is None:
                 raise ApiError(404, "The file is no longer there.")
-            subprocess.Popen(["explorer", "/select,", str(Path(job.file_path))])
+            subprocess.Popen(["explorer", "/select,", str(path)])
             return {"ok": True}
+        if action == "again":
+            if not state.queue.again(job_id):
+                raise ApiError(422, "This song is still there.")
+            return state.store.get(job_id).summary()
         actions = {"pause": state.queue.pause, "resume": state.queue.resume,
                    "cancel": state.queue.cancel, "retry": state.queue.retry}
         if action not in actions:
             raise ApiError(404, "Unknown action.")
         actions[action](job_id)
         return state.store.get(job_id).summary()
+
+    def _file_of(job) -> Path | None:
+        """The file of a finished download, also after it was moved to the music folder."""
+        if job.file_path and Path(job.file_path).is_file():
+            return Path(job.file_path)
+        found = state.queue.where(job.item, job.mode)
+        return found[0] if found else None
+
+    def _with_place(job) -> dict:
+        """A Library entry, with where its file is now: "" where it was saved, "moved", "phone", "gone",
+        or "away" when that cannot be said because its drive is not there."""
+        entry = {**job.summary(), "where": "", "where_name": ""}
+        if job.status != "done" or (job.file_path and Path(job.file_path).is_file()):
+            return entry
+        path = _file_of(job)
+        if path is not None:
+            return {**entry, "where": "moved", "where_name": path.parent.name}
+        phone = state.collection.on_phone(job.item) if job.mode == "audio" else None
+        if phone is not None:
+            return {**entry, "where": "phone"}
+        if state.collection.reading:
+            return entry  # too early to say; the window asks again when everything is read
+        drives = [Path(job.file_path).anchor, *([state.settings.music_dir] if state.settings.music_dir else [])]
+        return {**entry, "where": "gone" if all(Path(drive).is_dir() for drive in drives) else "away"}
+
+    def _gone() -> list[dict]:
+        state.collection.refresh()
+        jobs = state.store.list(("done",), limit=100_000, newest_first=True)
+        return [entry for entry in map(_with_place, jobs) if entry["where"] == "gone"]
+
+    # ---- putting away ----------------------------------------------------
+
+    def put_away_waiting(_request: Request, _body: dict):
+        groups = [{key: group[key] for key in ("id", "title", "to", "new", "count", "stuck")} for group in state.put_away.waiting()]
+        return {"music": state.settings.music_dir, "groups": groups, "count": sum(group["count"] for group in groups),
+                "undo": state.put_away.can_undo}
+
+    def put_away_go(_request: Request, body: dict):
+        chosen = body.get("folders")
+        if not isinstance(chosen, list) or not all(isinstance(folder, str) for folder in chosen):
+            raise ApiError(422, "Choose what to put away.")
+        try:
+            return state.put_away.go(chosen)  # only folders it lists itself; anything else is ignored
+        except NoMusicFolder as exc:
+            raise ApiError(422, str(exc)) from None
+
+    def put_away_undo(_request: Request, _body: dict):
+        return state.put_away.undo()
 
     def job_matches(request: Request, _body: dict):
         """Other YouTube Music recordings for a Spotify song in the queue or the history."""
@@ -542,13 +645,19 @@ def create_app(state: AppState) -> Starlette:
             raise ApiError(422, "The search text is too long.")
         limit = _query_int(request, "limit", 60, 1, 500)
         offset = _query_int(request, "offset", 0, 0, 10_000_000)
-        statuses = ("failed",) if request.query_params.get("only") == "failed" else ("done", "failed")
+        only = request.query_params.get("only")
+        if only == "gone":
+            words = search.casefold()
+            return [entry for entry in _gone() if words in f"{entry['title']}\n{entry['artist']}\n{entry['group']}".casefold()
+                    ][offset:offset + limit]
+        state.collection.refresh()
+        statuses = ("failed",) if only == "failed" else ("done", "failed")
         jobs = state.store.list(statuses, search=search, limit=limit, offset=offset, newest_first=True)
-        return [job.summary() for job in jobs]
+        return [_with_place(job) for job in jobs]
 
     def failed_count(_request: Request, _body: dict):
-        """How many downloads in the Library didn't download, for the notice at its top."""
-        return {"count": state.store.count(("failed",))}
+        """How many downloads in the Library didn't download, and how many files are gone, for the notices at its top."""
+        return {"count": state.store.count(("failed",)), "gone": len(_gone())}
 
     def forget(request: Request, _body: dict):
         """Remove an entry from the history. The downloaded file is not touched."""
@@ -618,11 +727,13 @@ def create_app(state: AppState) -> Starlette:
     async def lifespan(_app: Starlette):
         state.hub.attach(asyncio.get_running_loop())
         state.queue.start()
+        state.collection.start()
         if state.mechanic is not None:
             state.mechanic.start()
         yield
         if state.mechanic is not None:
             state.mechanic.close()
+        state.collection.close()
         # Running downloads go back to the queue and continue at the next start.
         await run_in_threadpool(state.queue.close)
 
@@ -645,6 +756,9 @@ def create_app(state: AppState) -> Starlette:
         route("/api/jobs/{job_id:int}/rematch", "POST", job_rematch, with_body=True),  # before the general one below
         route("/api/jobs/{job_id:int}/{action}", "POST", job_action),
         route("/api/listen", "POST", listen, with_body=True),
+        route("/api/put-away", "GET", put_away_waiting),
+        route("/api/put-away", "POST", put_away_go, with_body=True),
+        route("/api/put-away/undo", "POST", put_away_undo),
         route("/api/engine", "GET", get_engine),
         route("/api/engine/{action}", "POST", engine_action),
         route("/api/update", "GET", update_check),

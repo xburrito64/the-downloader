@@ -1,13 +1,14 @@
 <script>
-  import { api } from "../lib/api.js";
-  import { app, attempt } from "../lib/state.svelte.js";
+  import { api, windowApi } from "../lib/api.js";
+  import { app, attempt, notify, saveSettings } from "../lib/state.svelte.js";
   import JobRow from "../lib/JobRow.svelte";
   import VirtualGrid from "../lib/VirtualGrid.svelte";
 
   const PAGE = 60;
   let search = $state("");
-  let onlyFailed = $state(false);   // "Only these": only the ones that didn't download
+  let only = $state("");            // "" = everything, "failed" = what didn't download, "gone" = files that are gone
   let failed = $state(0);           // how many in the whole Library didn't download
+  let gone = $state(0);             // how many files are neither where they were saved, nor in the music folder, nor on the phone
   let entries = $state([]);
   let complete = $state(false);   // true once the last page has been loaded
   let loading = false;
@@ -19,7 +20,7 @@
     if (!reset && complete) return;
     const mine = ++request;
     loading = true;
-    const page = await attempt(() => api.history(search.trim(), reset ? 0 : entries.length, PAGE, onlyFailed));
+    const page = await attempt(() => api.history(search.trim(), reset ? 0 : entries.length, PAGE, only));
     if (mine !== request) return;
     loading = false;
     loaded = true;
@@ -31,19 +32,35 @@
   // The notice counts the whole Library, not only the part loaded so far.
   async function countFailed() {
     const answer = await api.failedCount().catch(() => null);
-    if (answer) failed = answer.count;
+    if (answer) ({ count: failed, gone } = answer);
   }
   $effect(() => {
     app.historyVersion;
     countFailed();
   });
-  $effect(() => { if (!failed) onlyFailed = false; });
+  $effect(() => { if ((only === "failed" && !failed) || (only === "gone" && !gone)) only = ""; });
+
+  let fetching = $state(false);
+  async function getAllAgain() {
+    fetching = true;
+    let started = 0;
+    const all = (await attempt(() => api.history("", 0, 500, "gone"))) ?? [];
+    for (const job of all) if (await attempt(() => api.job(job.id, "again"))) started++;
+    fetching = false;
+    if (started) notify(`Getting ${started === 1 ? "1 song" : `${started} songs`} again. They are in the queue.`, "good");
+  }
+
+  // Files that are gone from the download folder were most likely moved. The app only has to know where to.
+  async function chooseMusic() {
+    const folder = await windowApi()?.choose_folder();
+    if (folder && (await attempt(() => saveSettings({ music_dir: folder })))) notify("Looking through your music folder.", "good");
+  }
 
   // Reload when the search text settles, and whenever a download finishes.
   let timer = 0;
   $effect(() => {
     search;
-    onlyFailed;
+    only;
     app.historyVersion;
     clearTimeout(timer);
     timer = setTimeout(() => load(true), 220);
@@ -53,13 +70,15 @@
   async function forget(job) {
     const done = await attempt(() => api.forget(job.id));
     if (done) entries = entries.filter((entry) => entry.id !== job.id);
-    if (done && job.status === "failed") countFailed();
+    if (done) countFailed();
   }
 </script>
 
 <div class="screen" class:open={loaded && !entries.length}>
   <div class="head">
     <h1>Library</h1>
+    {#if app.putAway?.count}<button class="key put" onclick={() => (app.putAwayOpen = true)}
+      title="Move finished songs into your music folder">Put away {app.putAway.count}</button>{/if}
     <input class="well find" type="search" placeholder="Search title or artist" aria-label="Search the library" spellcheck="false" bind:value={search}>
   </div>
 
@@ -67,9 +86,23 @@
     <div class="problems" role="status">
       <b>{failed === 1 ? "1 didn't download" : `${failed} didn't download`}</b>
       <span class="seg" role="group" aria-label="Which downloads to show">
-        <button aria-pressed={!onlyFailed} onclick={() => (onlyFailed = false)}>All</button>
-        <button aria-pressed={onlyFailed} onclick={() => (onlyFailed = true)}>Only these</button>
+        <button aria-pressed={only !== "failed"} onclick={() => (only = "")}>All</button>
+        <button aria-pressed={only === "failed"} onclick={() => (only = "failed")}>Only these</button>
       </span>
+    </div>
+  {/if}
+  {#if gone}
+    <div class="problems gone" role="status">
+      <span class="what">
+        <b>{gone === 1 ? "1 file is gone" : `${gone} files are gone`}</b>
+        <small>{app.settings.music_dir ? "Not in the download folder, your music folder or on your phone." : "Did you move them? Show the app your music folder, and it finds them there."}</small>
+      </span>
+      <span class="seg" role="group" aria-label="Which files to show">
+        <button aria-pressed={only !== "gone"} onclick={() => (only = "")}>All</button>
+        <button aria-pressed={only === "gone"} onclick={() => (only = "gone")}>Only these</button>
+      </span>
+      {#if !app.settings.music_dir && windowApi()}<button class="key" onclick={chooseMusic}>Choose music folder</button>{/if}
+      {#if only === "gone"}<button class="key" onclick={getAllAgain} disabled={fetching}>{fetching ? "Starting" : "Get all again"}</button>{/if}
     </div>
   {/if}
 
@@ -83,7 +116,7 @@
     <p class="empty">
       {#if search.trim()}
         <strong>Nothing matches.</strong>
-        {onlyFailed ? `None of the ones that didn't download has "${search.trim()}" in its title or artist.`
+        {only === "gone" ? `None of the files that are gone has "${search.trim()}" in its title or artist.` : only === "failed" ? `None of the ones that didn't download has "${search.trim()}" in its title or artist.`
           : `No download has "${search.trim()}" in its title or artist.`}
       {:else}
         <strong>Nothing here yet.</strong>
@@ -99,4 +132,11 @@
   .problems { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-right: 10px; padding: 8px 10px 8px 16px;
     background: var(--edge); border-radius: var(--r-m); box-shadow: inset 4px 0 0 var(--rose); }
   .problems b { color: var(--rose); font: 400 24px/1 var(--font-display); margin-right: auto; }
+  .problems .key { background: var(--raised); }
+  /* A file that is gone may well be meant to be, so it is said calmly. */
+  .gone { box-shadow: inset 4px 0 0 var(--sky); }
+  .gone b { color: var(--sky); display: block; }
+  .what { margin-right: auto; }
+  .what small { font-size: 14px; color: var(--ink-soft); }
+  .put { background: var(--accent); color: var(--accent-ink); }
 </style>

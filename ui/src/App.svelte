@@ -3,12 +3,13 @@
   import { windowApi } from "./lib/api.js";
   import mascot from "./art/mascot.png";
   import { clock, HOLDS } from "./lib/format.js";
-  import { activeCount, app, failedCount, start } from "./lib/state.svelte.js";
+  import { activeCount, app, countPutAway, failedCount, start } from "./lib/state.svelte.js";
   import Home from "./screens/Home.svelte";
   import Queue from "./screens/Queue.svelte";
   import Library from "./screens/Library.svelte";
   import Settings from "./screens/Settings.svelte";
   import MatchPicker from "./lib/MatchPicker.svelte";
+  import PutAway from "./lib/PutAway.svelte";
 
   const tabs = [
     { id: "home", name: "Home", icon: "M12 3 3 11h3v9h5v-6h2v6h5v-9h3z" },
@@ -56,7 +57,7 @@
     setTimeout(() => element.classList.remove(name), ms);
   }
   function nextAct() {
-    const walkers = floorEl?.querySelectorAll(".walker");
+    const walkers = floorEl?.querySelectorAll(".walker:not(.loaded)");
     const still = document.documentElement.classList.contains("resting") || app.settings?.reduce_motion;
     if (asleep && !still) {
       // One sleeper at a time breathes out a z: a mushroom, or the mascot up in the title bar.
@@ -90,6 +91,45 @@
       replay(mush, "blinking", 170);
     }
   }
+  // How many songs wait to be put away. Asked again when something changed, a moment later, so a long
+  // playlist does not ask for every single song.
+  $effect(() => {
+    app.historyVersion;
+    app.settings?.music_dir;
+    const timer = setTimeout(countPutAway, 700);
+    return () => clearTimeout(timer);
+  });
+
+  // Putting away: the mushrooms take a record each, balance it on their hats and carry it off, in single file.
+  // A little later they come back with nothing on their heads. With no mushroom around, the mascot hops.
+  let parade = 0;
+  $effect(() => {
+    if (!app.carrying || app.carrying === parade) return;
+    parade = app.carrying;
+    if (app.settings?.reduce_motion) return;
+    const walkers = [...(floorEl?.querySelectorAll(".walker") ?? [])].sort((a, b) => b.offsetLeft - a.offsetLeft);
+    if (!walkers.length && mascotEl) replay(mascotEl, "hop", 640);
+    walkers.forEach((walker, i) => {
+      const mush = walker.firstElementChild;
+      const way = floorEl.clientWidth - walker.offsetLeft + 60;
+      const seconds = 1.4 + way / 190;
+      const start = 500 + i * 170;
+      walker.classList.add("loaded");
+      setTimeout(() => {
+        walker.style.transition = `transform ${seconds}s cubic-bezier(.45, 0, .8, .7)`;
+        walker.style.transform = `translateX(${way}px)`;
+        replay(mush, "walking", seconds * 1000);
+      }, start);
+      setTimeout(() => {
+        walker.classList.remove("loaded");
+        walker.style.transition = `transform ${seconds}s cubic-bezier(.2, .5, .5, 1)`;
+        walker.style.transform = "translateX(0px)";
+        walker.dataset.x = "0";
+        replay(mush, "walking", seconds * 1000);
+      }, start + seconds * 1000 + 900);
+    });
+  });
+
   // Carrying on: everyone wakes up with a hop, one after the other.
   let slept = false;
   $effect(() => {
@@ -199,7 +239,7 @@
       <div class="floor" class:asleep aria-hidden="true" bind:this={floorEl}>
         {#each app.sprouts as sprout (sprout.id)}
           <div class="walker" style:left="{sprout.left}%" style:bottom="{60 + sprout.lift - footHeight}px" data-range={sprout.range}>
-            <div class="mush"><img class="sprout" src={mascot} alt="" draggable="false"></div>
+            <div class="mush"><img class="sprout" src={mascot} alt="" draggable="false"><svg class="disc" viewBox="0 0 10 10" fill={["var(--accent)", "var(--sky)", "var(--good)", "var(--handle)"][sprout.id % 4]}><path d="M0 0h10v10H0z"/><path fill="var(--edge)" d="M3 2h4v1h1v4H7v1H3V7H2V3h1z"/><path d="M4 4h2v2H4z"/><path fill="var(--ink)" d="M0 0h10v1H0z"/></svg></div>
             <b class="z">z</b><b class="hammer"></b>
           </div>
         {/each}
@@ -243,6 +283,8 @@
   {#if app.matchFor}
     {#key app.matchFor.id}<MatchPicker job={app.matchFor} />{/key}
   {/if}
+
+  {#if app.putAwayOpen}<PutAway />{/if}
 
   {#if inWindow && !maximized}
     <div class="grip" onpointerdown={gripDown} onpointermove={gripMove} onpointerup={gripUp} onpointercancel={gripUp} aria-hidden="true"></div>
@@ -295,7 +337,7 @@
     background: linear-gradient(to bottom, var(--veil) calc(100% - var(--floor) - 30px), transparent calc(100% - var(--floor) + 10px));
   }
   main:has(> :global(.screen.open)) .veil { background: linear-gradient(to bottom, var(--veil), var(--veil-thin) 70%, transparent calc(100% - var(--floor) + 10px)); }
-  .floor { position: absolute; left: 0; right: 0; bottom: 0; height: var(--floor); overflow: hidden; pointer-events: none; z-index: 2; }
+  .floor { position: absolute; left: 0; right: 0; bottom: 0; height: var(--floor); overflow-x: clip; pointer-events: none; z-index: 2; }
 
   /* A mushroom on the floor. The walker carries its position along the path; the mush inside waddles, hops or blinks. */
   .walker { position: absolute; width: 32px; height: 32px; margin-left: -16px; }
@@ -342,6 +384,10 @@
     84% { transform: rotate(-10deg); opacity: 1; }
     100% { transform: rotate(-8deg) scale(.6); opacity: 0; }
   }
+  /* A record in its coloured sleeve, standing on a mushroom's hat. It drops onto it and is gone when it was delivered. */
+  .disc { position: absolute; left: 6px; top: -17px; width: 20px; height: 20px; opacity: 0; transform: translateY(-18px) rotate(-14deg); pointer-events: none;
+    transition: opacity 160ms, transform 460ms cubic-bezier(.3, 1.5, .5, 1); }
+  .walker:global(.loaded) .disc { opacity: 1; transform: rotate(-4deg); }
   .puff .z { left: 29px; bottom: 4px; }
   @keyframes snore {
     0% { transform: scale(.5); opacity: 0; }

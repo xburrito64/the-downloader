@@ -59,6 +59,12 @@
     setTimeout(() => windowApi()?.close(), 1200);
   }
 
+  // The music folder is saved the moment it is chosen.
+  async function chooseMusic() {
+    const folder = await windowApi()?.choose_folder();
+    if (folder && (await attempt(() => saveSettings({ music_dir: folder })))) notify("Looking through your music folder.", "good");
+  }
+
   const textKeys = ["output_dir", "youtube_subdir", "spotify_subdir", "youtube_template", "spotify_template", "spotify_client_id"];
   let draft = $state(Object.fromEntries(textKeys.map((key) => [key, app.settings[key]])));
   const dirty = $derived(textKeys.some((key) => draft[key].trim() !== app.settings[key]));
@@ -138,6 +144,15 @@
         <label class="field"><span>Spotify file names</span><input class="well" spellcheck="false" bind:value={draft.spotify_template}></label>
       </div>
       <p class="hint">File names can use {"{title}"}, {"{artist}"}, {"{album}"} and {"{track}"} (the track number).</p>
+      <div class="field">
+        <span>Your music folder, if you move songs somewhere else afterwards</span>
+        <span class="line">
+          <code class="grow">{app.settings.music_dir || "Not chosen"}</code>
+          {#if windowApi()}<button class="key" onclick={chooseMusic}>Choose</button>{/if}
+          {#if app.settings.music_dir}<button class="key" onclick={() => set("music_dir", "")} title="The app forgets this folder. Nothing in it changes.">Forget</button>{/if}
+        </span>
+        <span class="hint">The app then knows the songs in it, so nothing is downloaded twice, and <b>Put away</b> moves finished songs there. Nothing in it is ever deleted or replaced, except by <b>Other match</b>, for the one song you pick.</span>
+      </div>
       <div class="field">
         <span>Playlists and albums</span>
         <span class="line wrap">

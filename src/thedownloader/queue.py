@@ -6,6 +6,7 @@ sleep without using any CPU when the queue is empty.
 
 import glob
 import os
+import shutil
 import threading
 import time
 from collections.abc import Callable
@@ -13,6 +14,8 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 
 from . import naming, pacing, tagging
+from .collection import UNFINISHED as _NEW
+from .collection import _is_in
 from .config import Settings
 from .errors import CONNECTION, LOGIN_UNREADABLE, NO_MATCH, REMOVED, SEARCH_FAILED, SIGN_IN, SLOW_DOWN, explain, suspicious
 from .providers import soundcloud
@@ -24,7 +27,6 @@ Listener = Callable[[dict], None]
 _BLOCKS = {SLOW_DOWN: "slow", SIGN_IN: "signin"}  # YouTube refuses this connection, whatever the video
 # Asking again three seconds later cannot help with these; it would only be one more request.
 _NO_SECOND_TRY = {*_BLOCKS, LOGIN_UNREADABLE, NO_MATCH}
-_NEW = ".thedownloader-new"  # added to the name of a download that replaces a file, until it is complete
 
 
 class _Offline(ProviderError):
@@ -59,6 +61,7 @@ class DownloadQueue:
         self._last_pace: dict = {}
         self._before: dict[int, tuple[str, float]] = {}  # song getting another match -> its old match and date
         self.online = pacing.online  # replaced in the tests
+        self.collection = None  # set by the app: knows songs that were moved elsewhere (collection.py)
         self.mechanic = None  # set by the app: checks and repairs the engine (mechanic.py)
         self._cleared: set[int] = set()  # jobs whose failure was looked into: the engine was fine
         self._engine_fine = 0.0  # when the engine was last found to be fine
@@ -82,7 +85,7 @@ class DownloadQueue:
         """Whether the queue is waiting for something, and roughly how long everything will take."""
         now = time.time()
         with self._wake:
-            waiting, running = self._store.count(("queued",)), self._running
+            waiting, running = self._store.count_downloads(), self._running
             if not waiting and not running:
                 return {"type": "pace", "hold": "", "until": 0, "easy": False, "seconds_left": 0}
             hold = self._pace.hold if waiting else ""
@@ -102,11 +105,11 @@ class DownloadQueue:
 
     # ---- adding ----------------------------------------------------------
 
-    def _target_for(self, item: Item, group_title: str = "") -> str:
+    def _target_for(self, item: Item, group_folder: str = "") -> str:
         template = self._settings.spotify_template if item.provider == "spotify" else self._settings.youtube_template
         folder = self._settings.output_path(item.provider)
-        if group_title and self._settings.playlist_folders:
-            folder = folder / naming.safe_name(group_title)  # a playlist or album gets a folder of its own
+        if group_folder:
+            folder = folder / group_folder  # a playlist or album gets a folder of its own
         target = folder / naming.render(template, item)
         # Two different items can produce the same name (two videos both called "Intro").
         # The second one gets its ID added so it cannot be mistaken for the first.
@@ -114,31 +117,71 @@ class DownloadQueue:
             target = target.with_name(f"{target.name} [{naming.safe_name(item.source_id)}]")
         return str(target)
 
-    def add(self, items: list[Item], mode: str, audio_format: str, video_quality: str,
-            group_title: str = "", force: bool = False) -> list[Added]:
-        """Queue items. Anything already downloaded or already waiting is skipped unless force is set."""
+    def where(self, item: Item, mode: str) -> list[Path]:
+        """Every file of this song on this PC, wherever it was moved to."""
+        paths = [path for path in self._store.saved_files(item.provider, item.source_id, mode) if os.path.isfile(path)]
+        if self.collection is not None and mode == "audio":
+            paths += [song.path for song in self.collection.find(item)]
+        return [Path(path) for path in {os.path.normcase(path): path for path in reversed(paths)}.values()][::-1]
+
+    def look_up(self, item: Item, mode: str, homes: list[Path] | None) -> tuple[str, Path | None]:
+        """What is known about a song: "in queue", "downloaded", "elsewhere" or "", and its file.
+
+        homes: the folders of the playlist it belongs to. Whole folders get copied to other places, so
+        each playlist's folder is to be complete: a song that is only in another one is "elsewhere".
+        None: it belongs to no playlist, and having it anywhere is enough. So it is for videos, which are large."""
+        if mode != "audio":
+            homes = None
+        for job in self._store.active_for(item.provider, item.source_id, mode):
+            if homes is None or any(_is_in(job.target, home) for home in homes):
+                return "in queue", None
+        paths = self.where(item, mode)
+        here = paths if homes is None else [path for path in paths if any(_is_in(path, home) for home in homes)]
+        if here:
+            return "downloaded", here[0]
+        return ("elsewhere", paths[0]) if paths else ("", None)
+
+    def homes(self, provider: str, folder: str, home: Path | None = None) -> list[Path] | None:
+        """The folders that count as a playlist's own: in the download folder and in the music folder."""
+        if not folder or not self._settings.playlist_folders:
+            return None
+        return [self._settings.output_path(provider) / folder, *([home] if home else [])]
+
+    def add(self, items: list[Item], mode: str, audio_format: str, video_quality: str, group_title: str = "",
+            force: bool | set[str] = False, folder: str = "", home: Path | None = None) -> list[Added]:
+        """Queue items. Anything already downloaded or already waiting is skipped unless force is set (for
+        all, or for the source IDs in it). A song that is there in another playlist's folder is copied.
+        folder: the playlist's folder, when it is not simply its name. home: its folder in the music folder."""
         results: list[Added] = []
+        folder = (folder or naming.safe_name(group_title)) if group_title and self._settings.playlist_folders else ""
         for item in items:
             # Spotify is audio only, so the video setting must not create a second copy.
             item_mode = "audio" if item.provider == "spotify" else mode
-            if not force:
-                waiting = self._store.find(item.provider, item.source_id, item_mode, ACTIVE)
-                if waiting is not None:
-                    results.append(Added(waiting, "already in queue"))
+            again = force if isinstance(force, bool) else item.source_id in force
+            target, copy_of = "", ""
+            if not again:
+                # Only files that are really still there count. A deleted one can be downloaded again.
+                state, path = self.look_up(item, item_mode, self.homes(item.provider, folder, home))
+                if state == "in queue":
+                    results.append(Added(self._store.find(item.provider, item.source_id, item_mode, ACTIVE), "already in queue"))
                     continue
-                done = self._store.find(item.provider, item.source_id, item_mode, ("done",))
-                # Only skip while the file is really still there. A deleted file can be downloaded again.
-                if done is not None and done.file_path and Path(done.file_path).is_file():
-                    job = self._store.add(item, item_mode, audio_format, video_quality, done.target, group_title,
-                                          status="skipped", file_path=done.file_path)
+                if state == "downloaded":
+                    job = self._store.add(item, item_mode, audio_format, video_quality, os.path.splitext(path)[0], group_title,
+                                          status="skipped", file_path=str(path))
                     results.append(Added(job, "already downloaded"))
                     self._emit_job(job)
                     continue
+                target = self._target_for(item, folder)
+                if state == "elsewhere" and not item.match_id:
+                    copy_of = next((str(path) for path in self.where(item, item_mode)
+                                    if (path.suffix.lower() == ".mp3") == (audio_format == "mp3")), "")
+                    if copy_of and os.path.exists(target + Path(copy_of).suffix):  # something else has this name
+                        target = f"{target} [{naming.safe_name(item.source_id)}]"
             # "Get it again": the file that is there stays until the new one is complete (see _run).
-            there = self._store.find(item.provider, item.source_id, item_mode, ("done",)) if force else None
+            there = self._store.find(item.provider, item.source_id, item_mode, ("done",)) if again else None
             old_file = there.file_path if there and there.file_path and Path(there.file_path).is_file() else ""
-            job = self._store.add(item, item_mode, audio_format, video_quality, self._target_for(item, group_title),
-                                  group_title, file_path=old_file)
+            job = self._store.add(item, item_mode, audio_format, video_quality, target or self._target_for(item, folder),
+                                  group_title, file_path=old_file, copy_of=copy_of)
             results.append(Added(job, "queued"))
             self._emit_job(job)
         with self._wake:
@@ -195,9 +238,27 @@ class DownloadQueue:
         if job is None or job.item.provider != "spotify" or job.status not in self.REMATCHABLE:
             return False
         if job.status == "done":
+            if not os.path.isfile(job.file_path):
+                # Moved by hand since. The wrong recording is replaced where it is now, not where it was.
+                moved = self.where(job.item, job.mode)
+                if moved:
+                    self._store.move_files([(job.file_path, str(moved[0]))])
             self._before[job_id] = (job.item.match_id, job.finished_at)
         self._store.set_item(job_id, replace(job.item, match_id=video_id))
         self._requeue(job_id, self.REMATCHABLE)
+        self._tell_pace()
+        return True
+
+    def again(self, job_id: int) -> bool:
+        """Get a song once more whose file is gone, from the same recording."""
+        job = self._store.get(job_id)
+        if job is None or job.status != "done" or self.where(job.item, job.mode):
+            return False
+        self._store.set_copy(job_id, "")
+        self._store.set_status(job_id, "queued", file_path="", only_if=("done",))
+        self._emit_job(self._store.get(job_id))
+        with self._wake:
+            self._wake.notify_all()
         self._tell_pace()
         return True
 
@@ -303,8 +364,12 @@ class DownloadQueue:
                     continue
                 now = time.time()
                 holding = self._pace.hold
-                pause = self._pace.wait(now, self._running)
-                if pause < 0:
+                job = self._store.claim_copy()
+                pause = 0.0 if job is not None else self._pace.wait(now, self._running)
+                if job is not None:
+                    self._stop_reason[job.id] = ""
+                    self._running += 1
+                elif pause < 0:
                     look = True
                 elif pause == 0:
                     job = self._store.claim_next(self._pace.last)
@@ -393,8 +458,40 @@ class DownloadQueue:
             if probing:
                 self._wake.notify_all()  # the others need not wait any longer
 
+    def _finish(self, job: Job, path: Path) -> None:
+        if self.collection is not None and job.mode == "audio":
+            self.collection.added(path, job.item)
+        done = self._store.set_status(job.id, "done", file_path=str(path))
+        if done is not None and job.mode == "audio":
+            self._store.offer_copy(done)
+        self._emit_job(done)
+
+    def _copy(self, job: Job) -> None:
+        """The song is already on this PC, in another playlist's folder: copy it into this one's."""
+        source = Path(job.copy_of)
+        final, half = Path(job.target + source.suffix), Path(job.target + _NEW + source.suffix)
+        self._emit({"type": "progress", "id": job.id, "fraction": 0.0, "speed": 0.0, "stage": "copying"})
+        try:
+            final.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(source, half)
+            if self._stop_reason.get(job.id):
+                half.unlink()
+                self._end_stopped(job)
+                return
+            os.rename(half, final)  # never replaces a file
+        except OSError:
+            # It was moved or deleted since, or the cloud did not hand it out. Then it is downloaded after all.
+            _delete_new(job.target)
+            self._store.set_copy(job.id, "")
+            self._back_in_line(job)
+            return
+        self._finish(job, final)
+
     def _run(self, job: Job) -> None:
         self._emit_job(job)
+        if job.copy_of:
+            self._copy(job)
+            return
         began = time.monotonic()
         # A song that is already there (another match was picked, or "get it again") is downloaded
         # beside the old file and takes its place only when it is complete.
@@ -425,7 +522,7 @@ class DownloadQueue:
             self._before.pop(job.id, None)
             with self._wake:
                 self._pace.finished(job.id, time.monotonic() - began)
-            self._emit_job(self._store.set_status(job.id, "done", file_path=str(path)))
+            self._finish(job, path)
 
     # ---- how a job ends --------------------------------------------------
 

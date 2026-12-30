@@ -23,6 +23,10 @@ class Settings:
     # A playlist or album goes into a folder with its name: <subdir>/<playlist name>/<template>
     playlist_folders: bool = True
 
+    # Where the songs live in the end. The download folder may be only a stop on the way. "" = not set.
+    # The app looks there to know what is already owned; it changes it only through Put away (putaway.py).
+    music_dir: str = ""
+
     # Last-used choices, remembered between sessions
     mode: str = "audio"  # "audio" or "video"
     audio_format: str = "original"  # "original" (no re-encoding) or "mp3"

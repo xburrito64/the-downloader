@@ -12,18 +12,24 @@
   // The finish moment, part 3: finished rows in the Queue carry a wooden "Got it" plank.
   // It thumps down only right after the download finished; later (scrolling back, switching screens) it just sits there.
   const fresh = $derived(job.status === "done" && Date.now() - (finishedAt.get(job.id) ?? 0) < 1500);
-  const stages = { downloading: "Downloading", converting: "Converting", tagging: "Adding tags" };
+  const stages = { downloading: "Downloading", converting: "Converting", tagging: "Adding tags", copying: "Copying" };
 
   const line = $derived.by(() => {
     switch (job.status) {
       case "queued": return "Waiting";
       case "paused": return "Paused";
-      case "done": return onforget && job.finished_at ? `Saved ${day(job.finished_at)}` : "Saved";   // the Library shows the day
+      case "done":
+        if (job.where === "gone") return "The file is gone";
+        if (job.where === "phone") return "On your phone, not on this PC";
+        if (job.where === "moved") return `Saved ${day(job.finished_at)}, now in ${job.where_name}`;
+        if (job.where === "away") return `Saved ${day(job.finished_at)}. Its drive is not connected.`;
+        return onforget && job.finished_at ? `Saved ${day(job.finished_at)}` : "Saved";   // the Library shows the day
       case "cancelled": return "Cancelled";
       case "skipped": return "Skipped";
       case "failed": return job.error || "Failed";
       default: {
         if (!live || live.stage === "waiting") return "Starting";
+        if (live.stage === "copying") return "Copying from your other folder";
         const rate = speed(live.speed);
         return `${stages[live.stage] ?? "Working"} ${Math.round(live.fraction * 100)}%${rate ? `, ${rate}` : ""}`;
       }
@@ -36,12 +42,16 @@
     return attempt(() => api.job(job.id, action));
   }
 
+  async function again() {
+    if (await act("again")) notify(`Getting "${job.title}" again. It is in the queue.`);
+  }
+
   async function retry() {
     if (await act("retry")) notify("Trying again. It is back in the queue.");
   }
 </script>
 
-<div class="row" class:thud={fresh && !onforget} class:wide={job.provider === "youtube"} class:failed={job.status === "failed"} class:done={job.status === "done"}>
+<div class="row" class:thud={fresh && !onforget} class:wide={job.provider === "youtube"} class:failed={job.status === "failed"} class:done={job.status === "done"} class:lost={job.where === "gone"}>
   <div class="art"><Cover url={job.cover_url} label={job.title} wide={job.provider === "youtube"} /></div>
   <div class="text">
     <h4 title={job.title}>{job.title}</h4>
@@ -64,7 +74,11 @@
       <button class="key" onclick={retry}>Try again</button>
     {:else if job.status === "done"}
       {#if !onforget}<span class="stamp" class:fresh>Got it<i></i><i></i><i></i><i></i></span>{/if}
-      <button class="key" onclick={() => act("reveal")}>Show file</button>
+      {#if job.where === "gone" || job.where === "phone"}
+        <button class="key" onclick={again}>Get it again</button>
+      {:else if job.where !== "away"}
+        <button class="key" onclick={() => act("reveal")}>Show file</button>
+      {/if}
     {/if}
     {#if job.provider === "spotify" && ["failed", "cancelled", "done"].includes(job.status)}
       <button class="key" class:quiet={job.status === "done"} onclick={() => (app.matchFor = job)}
@@ -88,6 +102,8 @@
   p { font-size: 13px; color: var(--ink-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .state { font-weight: 700; }
   .done .state { color: var(--good); }
+  .lost .state { color: var(--sky); }
+  .lost .art { opacity: .45; }
   .failed .state { color: var(--rose); }
   .bar { height: 8px; border-radius: 4px; background: var(--edge); overflow: hidden; margin-top: 4px; }
   .bar i { display: block; height: 100%; background: var(--accent); transform-origin: left; transition: transform 300ms linear; }

@@ -55,7 +55,7 @@ class Api(QueueCase):
         self.until(lambda: len(self.call("GET", "/api/history")[1]) == 2)
         again = self.call("POST", "/api/resolve", {"link": "youtube.com/x"})[1]
         self.assertEqual([item["already"] for item in again["items"]], ["downloaded", "", "downloaded"])
-        self.assertEqual(self.call("GET", "/api/history/failed")[1], {"count": 0})
+        self.assertEqual(self.call("GET", "/api/history/failed")[1], {"count": 0, "gone": 0})
 
     def test_waiting_and_trying_now(self):
         pacing.BLOCK_WAITS = (60, 60)

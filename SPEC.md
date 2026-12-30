@@ -1623,3 +1623,30 @@ The breaks after 100 downloads are now about 20 seconds instead of 18. With 18, 
 **Tested:** 79 checks, six runs at the same time, all green. For real, with YouTube and PyPI, each with two songs that arrived afterwards: a newer engine that is broken (went back to the one before in about 10 seconds), and an old engine that is broken (fetched 2026.12.12 and went on). The daily look for real: the song search went from 1.12.3 to 1.12.5 while the app kept running, and back. In the window with a pretend breakage: repair, no repair yet, Settings.
 
 **Not tested:** a real change by YouTube. The breakages were made by hand.
+
+### Dec 30, 2026: Never lose a song
+
+Third stage of the improvement plan. The download folder turned out to be only a stop on the way: songs are moved to a music folder afterwards, and whole playlist folders are dragged onto a phone, where the same song has to be in every playlist's folder. The app looked for a song only where it had saved it, so after moving a playlist it would have downloaded all of it again.
+
+**Knowing where songs are** (`collection.py`)
+- New setting `music_dir`, the music folder. The app looks through the download folder, the music folder and the phone (the folder Windows shows for it, `CrossDevice\\<phone>\\storage\\Music`).
+- A song is recognised by its ISRC, which the app writes into every Spotify song (now into m4a too), else by file name, and by length where that is known. The same name with another length is another recording.
+- Files that are only in the cloud are never opened, because opening one downloads it. A moved, renamed or copied file is known by its size together with its name or exact time; where that fits two different songs, it is read instead of guessed.
+- The phone is asked in the background. When it is out of reach, what was seen last still counts.
+
+**Playlists**
+- Each playlist and album is remembered with its ID, order, songs and folder (table `playlists`). A new name on Spotify no longer makes a second folder, and two playlists with the same name no longer share one. Its folder in the music folder is found by name, with or without something in brackets behind it, or by mostly holding the same songs.
+- **A copy in each playlist's folder.** Decided because whole folders go to the phone. A song that is in another folder is copied, not downloaded. Copies do not count for YouTube's limit and do not wait when YouTube is blocking.
+- **Left out is said.** Podcast episodes, own files, songs Spotify no longer has, deleted and private videos: Home counts them, and names them where the name is known.
+
+**Put away** (`putaway.py`): a button in the Queue and the Library moves finished songs from the download folder into the music folder, after showing which folder goes where. It never replaces a file, moves nothing that is still in use, and can be taken back. Single songs go into a folder called Songs. The mushrooms carry the songs off, each with a record on its hat.
+
+**Library:** says where a song is now, or that its file is gone, with **Get it again**. "Gone" is only said when it is in none of the three places, and not while the app is still looking or a drive is missing.
+
+**Data:** two new tables and one new column (`jobs.copy_of`). Existing entries stay as they are, and the version before this one still opens the same file.
+
+**Tested:** 112 checks, with real small audio files. In a real music folder with 1830 songs (826 of them only in the cloud), read only: all found again, each in its own folder, 15 of 16 folders also without their name; a look takes 0.06 seconds, the first reading 13 seconds in the background, and no cloud file was fetched. With real downloads in a scratch folder: two songs known, two copied, one downloaded, put away and taken back.
+
+**Not tested:** a real Spotify playlist with podcast episodes in it (the request now asks for them by name), and a phone going out of reach in the middle of a look.
+
+**Open:** when **Other match** replaces a song, copies of it in other playlists' folders stay as they were.

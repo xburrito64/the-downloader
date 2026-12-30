@@ -36,6 +36,17 @@ def parse_link(link: str) -> tuple[str, str] | None:
     return (found.group(1) or found.group(2)), found.group(3)
 
 
+def _why_not(entry: dict, track: dict | None) -> str:
+    """Why an entry of a playlist cannot be downloaded, in the words the window uses. "" when it can."""
+    if not track:
+        return "no longer on Spotify"
+    if track.get("is_local") or entry.get("is_local"):
+        return "own file"
+    if track.get("type") == "episode":
+        return "podcast episode"
+    return "" if track.get("type") == "track" and track.get("id") else "no longer on Spotify"
+
+
 def _largest_image(images: list | None) -> str:
     images = [i for i in (images or []) if i and i.get("url")]
     if not images:
@@ -177,24 +188,29 @@ class SpotifyProvider:
             title=f"{artist} - {album.get('name', '')}".strip(" -"),
             items=items,
             cover_url=_largest_image(album.get("images")),
+            source_id=album_id,
         )
 
     def _resolve_playlist(self, playlist_id: str) -> Resolved:
         info = self._get(f"{API}/playlists/{playlist_id}", {"fields": "name,images"})
-        entries = self._pages(f"{API}/playlists/{playlist_id}/items", {"limit": 50, "additional_types": "track"})
-        items = []
+        entries = self._pages(f"{API}/playlists/{playlist_id}/items", {"limit": 50, "additional_types": "track,episode"})
+        items, left_out = [], []
         for entry in entries:
             # "item" is the current field name; "track" is the old one, kept as a fallback.
             track = entry.get("item") or entry.get("track")
-            # Skip podcast episodes and local files, which have nothing to match.
-            if not track or track.get("type") != "track" or track.get("is_local") or not track.get("id"):
-                continue
-            items.append(_to_item(track))
+            why = _why_not(entry, track)
+            if why:
+                artists = ", ".join(a["name"] for a in (track or {}).get("artists") or [] if a.get("name"))
+                left_out.append({"title": " - ".join(filter(None, (artists, (track or {}).get("name")))), "why": why})
+            else:
+                items.append(_to_item(track))
         return Resolved(
             kind="playlist",
             title=info.get("name") or "Playlist",
             items=items,
             cover_url=_largest_image(info.get("images")),
+            source_id=playlist_id,
+            left_out=left_out,
         )
 
     # ---- matching and downloading ----------------------------------------

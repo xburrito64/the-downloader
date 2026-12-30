@@ -10,7 +10,8 @@ A small Windows app that downloads music and videos from **YouTube** and songs f
 - **A queue that survives a restart.** Pause, resume, cancel, try again, and a Library of everything you downloaded.
 - **It waits instead of failing.** When YouTube slows you down or the internet is gone, the queue keeps everything and carries on by itself.
 - **It repairs itself.** When YouTube changes something, the app gets a newer yt-dlp on its own, tests it first, and goes back if it is bad.
-- **Playlists get their own folder,** for example `Spotify\Jammies\`.
+- **Playlists get their own folder,** for example `Spotify\Jammies\`. A song that is in two playlists is copied into both, not downloaded twice.
+- **It knows your music folder.** Move songs wherever you keep your music, by hand or with **Put away**: choose that folder in Settings, and nothing in it is downloaded again.
 - **Pick another match** when a Spotify song was matched to the wrong recording.
 - **Light on your PC:** about 140 MB of memory when idle and about 210 MB while downloading. It uses no processor time while waiting.
 

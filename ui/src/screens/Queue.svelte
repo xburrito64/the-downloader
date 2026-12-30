@@ -62,6 +62,8 @@
     <span class="sub">
       {#if waiting}{plural(waiting, "download")} to go{#if left && !hold}, {left}{/if}{:else if app.jobs.length}All done{:else}Nothing waiting{/if}{#if saved}, {saved} saved{/if}
     </span>
+    {#if !waiting && app.putAway?.count}<button class="key put" onclick={() => (app.putAwayOpen = true)}
+      title="Move finished songs into your music folder">Put away {app.putAway.count}</button>{/if}
     {#if anyMoving}<button class="key" onclick={() => attempt(api.pauseAll)}>Pause all</button>{/if}
     {#if anyPaused}<button class="key" onclick={() => attempt(api.resumeAll)}>Resume all</button>{/if}
     {#if clearable}<button class="key" onclick={clearFinished} title="Takes away what went well. Downloads that failed stay.">Clear finished</button>{/if}
@@ -119,5 +121,6 @@
     background: var(--edge); border-radius: var(--r-m); box-shadow: inset 4px 0 0 var(--rose); }
   .problems b { color: var(--rose); font: 400 24px/1 var(--font-display); margin-right: auto; }
   .problems .key { background: var(--raised); }
+  .put { background: var(--accent); color: var(--accent-ink); }
   .danger { background: var(--rose) !important; color: var(--edge); }
 </style>

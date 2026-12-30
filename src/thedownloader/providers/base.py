@@ -37,6 +37,9 @@ class Resolved:
     title: str
     items: list[Item] = field(default_factory=list)
     cover_url: str = ""
+    source_id: str = ""  # the playlist's or album's own ID, so it is known again after it was renamed
+    # What is in the list but cannot be downloaded: {"title": its name or "", "why": "podcast episode", ...}
+    left_out: list[dict] = field(default_factory=list)
 
 
 @dataclass

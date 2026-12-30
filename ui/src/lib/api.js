@@ -49,12 +49,15 @@ export const api = {
   matches: (id, query = "") => call("GET", `/api/jobs/${id}/matches${query ? `?q=${encodeURIComponent(query)}` : ""}`),
   rematch: (id, videoId) => call("POST", `/api/jobs/${id}/rematch`, { video_id: videoId }),
   listen: (videoId) => call("POST", "/api/listen", { video_id: videoId }),
+  putAwayWaiting: () => call("GET", "/api/put-away"),
+  putAway: (folders) => call("POST", "/api/put-away", { folders }),
+  putAwayUndo: () => call("POST", "/api/put-away/undo"),
   engine: () => call("GET", "/api/engine"),
   engineAction: (action) => call("POST", `/api/engine/${action}`),
   updateCheck: () => call("GET", "/api/update"),
   updateStart: () => call("POST", "/api/update"),
-  history: (search, offset, limit, onlyFailed = false) =>
-    call("GET", `/api/history?search=${encodeURIComponent(search)}&offset=${offset}&limit=${limit}${onlyFailed ? "&only=failed" : ""}`),
+  history: (search, offset, limit, only = "") =>
+    call("GET", `/api/history?search=${encodeURIComponent(search)}&offset=${offset}&limit=${limit}${only ? `&only=${only}` : ""}`),
   failedCount: () => call("GET", "/api/history/failed"),
   testYoutubeLogin: () => call("POST", "/api/youtube-login/test"),
   forget: (id) => call("DELETE", `/api/history/${id}`),
@@ -73,7 +76,7 @@ export function openEvents(handlers) {
     if (opened) handlers.reconnected?.();
     opened = true;
   };
-  for (const type of ["job", "progress", "spotify", "notice", "pace", "engine"]) {
+  for (const type of ["job", "progress", "spotify", "notice", "pace", "engine", "library"]) {
     source.addEventListener(type, (event) => handlers[type]?.(JSON.parse(event.data)));
   }
   return source;

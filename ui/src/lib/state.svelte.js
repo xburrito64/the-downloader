@@ -12,6 +12,9 @@ export const app = $state({
   notice: null,        // { text, kind } shown in the status bar for a few seconds
   finished: 0,         // downloads finished since the app opened; each one plays the finish moment
   sprouts: [],         // mushrooms on the forest floor, one per finished download this session
+  putAway: null,       // what waits in the download folder to be put away: { music, groups, count, undo }
+  putAwayOpen: false,  // its window
+  carrying: 0,         // goes up when songs were put away: the mushrooms carry them home
   matchFor: null,      // the Spotify download whose "Pick another match" window is open
   update: null,        // what the last look at GitHub found: { behind, changes, can_update, reason, ... }
   updateChecking: false,
@@ -140,6 +143,15 @@ export async function saveSettings(changes) {
   return app.settings;
 }
 
+/** Look how many songs wait to be put away. Quiet: it is only for the button. */
+export async function countPutAway() {
+  if (!app.settings?.music_dir) {
+    app.putAway = null;
+    return;
+  }
+  app.putAway = await api.putAwayWaiting().catch(() => app.putAway);
+}
+
 function applyMotion() {
   document.documentElement.classList.toggle("calm", Boolean(app.settings?.reduce_motion));
 }
@@ -171,6 +183,7 @@ export async function start() {
       app.engineVersion++;
       attempt(refreshStatus);   // the status bar shows the version
     },
+    library: () => app.historyVersion++,   // songs were found, moved or put away
     progress: (event) => (progress[event.id] = event),
     notice: (event) => notify(event.text, event.kind || "info"),   // something the engine wants said, such as a paused queue
     spotify: (event) => {

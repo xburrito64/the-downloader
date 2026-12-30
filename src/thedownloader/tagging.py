@@ -6,6 +6,9 @@ from pathlib import Path
 from .providers.base import Item
 
 
+_MP4_ISRC = "----:com.apple.iTunes:ISRC"  # m4a has no field of its own for it
+
+
 class TaggingError(Exception):
     pass
 
@@ -77,7 +80,7 @@ def _tag_opus(path: Path, item: Item, cover: bytes | None) -> None:
 
 
 def _tag_m4a(path: Path, item: Item, cover: bytes | None) -> None:
-    from mutagen.mp4 import MP4, MP4Cover
+    from mutagen.mp4 import MP4, MP4Cover, MP4FreeForm
 
     audio = MP4(path)
     audio["\xa9nam"] = item.title
@@ -89,6 +92,8 @@ def _tag_m4a(path: Path, item: Item, cover: bytes | None) -> None:
         audio["trkn"] = [(item.track_number, 0)]
     if item.year:
         audio["\xa9day"] = item.year
+    if item.isrc:
+        audio[_MP4_ISRC] = [MP4FreeForm(item.isrc.encode("utf-8"))]
     if cover:
         image_format = MP4Cover.FORMAT_PNG if _mime(cover) == "image/png" else MP4Cover.FORMAT_JPEG
         audio["covr"] = [MP4Cover(cover, imageformat=image_format)]
@@ -205,6 +210,28 @@ def read_date(path: Path) -> str:
         value = getattr(value, "text", [value])[0] if hasattr(value, "text") else value
         return value.decode("utf-8") if isinstance(value, bytes) else str(value)
     return ""
+
+
+def read_identity(path: Path) -> tuple[str, int]:
+    """(ISRC, length in seconds) of a song file, "" and 0 for what it does not say."""
+    import mutagen
+
+    try:
+        audio = mutagen.File(path)
+    except Exception:  # mutagen raises many unrelated error types
+        return "", 0
+    if audio is None:
+        return "", 0
+    isrc = ""
+    for key in ("isrc", "TSRC", _MP4_ISRC):
+        try:
+            value = audio.tags[key]
+        except (KeyError, ValueError, TypeError):
+            continue
+        value = value[0] if isinstance(value, list) else str(value)
+        isrc = (value.decode("utf-8", "ignore") if isinstance(value, bytes) else str(value)).strip()
+        break
+    return isrc, round(getattr(audio.info, "length", 0) or 0)
 
 
 def tag(path: Path, item: Item, cover: bytes | None) -> None:
