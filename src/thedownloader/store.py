@@ -64,6 +64,26 @@ CREATE TABLE IF NOT EXISTS playlists (
     seen_at   REAL NOT NULL,
     PRIMARY KEY (provider, source_id)
 );
+-- My playlists, as they are on Spotify or YouTube (playlists.py). What was downloaded is not noted here.
+CREATE TABLE IF NOT EXISTS lists (
+    provider  TEXT NOT NULL,
+    source_id TEXT NOT NULL,
+    title     TEXT NOT NULL,
+    cover_url TEXT NOT NULL,
+    total     INTEGER NOT NULL,
+    place     INTEGER NOT NULL,             -- its place in the list; -1 when it is no longer there
+    snapshot  TEXT NOT NULL DEFAULT '',     -- changes whenever the playlist does
+    read_as   TEXT NOT NULL DEFAULT '',     -- the snapshot its songs were read at
+    read_at   REAL NOT NULL DEFAULT 0,
+    items     TEXT NOT NULL DEFAULT '[]',   -- [{"item": all about the song, "added": when it came in}]
+    left_out  TEXT NOT NULL DEFAULT '[]',
+    gone      TEXT NOT NULL DEFAULT '[]',   -- songs that left it: [{"id", "title", "artist"}]
+    skipped   TEXT NOT NULL DEFAULT '[]',   -- IDs of songs that are not wanted
+    shown     INTEGER,                      -- 1 in the tree, 0 not, NULL: in the tree when it has a folder
+    mode      TEXT NOT NULL DEFAULT 'audio',
+    seen_at   REAL NOT NULL,
+    PRIMARY KEY (provider, source_id)
+);
 CREATE INDEX IF NOT EXISTS jobs_by_source ON jobs (provider, source_id, mode);
 CREATE INDEX IF NOT EXISTS jobs_by_status ON jobs (status);
 """
@@ -128,6 +148,10 @@ def _to_job(row: sqlite3.Row) -> Job:
         finished_at=row["finished_at"],
         copy_of=row["copy_of"],
     )
+
+
+def _to_list(row: sqlite3.Row) -> dict:
+    return {**dict(row), **{name: json.loads(row[name]) for name in ("items", "left_out", "gone", "skipped")}}
 
 
 class AlreadyOpen(ConfigError):
@@ -334,6 +358,42 @@ class Store:
         with self._lock:
             self._db.execute("UPDATE playlists SET home = ? WHERE home = ? COLLATE NOCASE", (now, was))
 
+    # ---- my playlists
+
+    def save_lists(self, provider: str, found: list[dict]) -> None:
+        """Take over the list of playlists. One that is no longer there keeps its row, in case it comes back."""
+        now = time.time()
+        with self._lock:
+            self._db.execute("BEGIN")
+            self._db.execute("UPDATE lists SET place = -1 WHERE provider = ?", (provider,))
+            for place, entry in enumerate(found):
+                self._db.execute(
+                    "INSERT INTO lists (provider, source_id, title, cover_url, total, place, snapshot, seen_at) VALUES (?,?,?,?,?,?,?,?)"
+                    " ON CONFLICT (provider, source_id) DO UPDATE SET title = excluded.title, cover_url = excluded.cover_url,"
+                    " total = excluded.total, place = excluded.place, snapshot = excluded.snapshot, seen_at = excluded.seen_at",
+                    (provider, entry["source_id"], entry["title"], entry["cover_url"], entry["total"], place, entry["snapshot"], now))
+            self._db.execute("COMMIT")
+
+    def add_list(self, provider: str, source_id: str, title: str, cover_url: str, total: int, mode: str) -> None:
+        with self._lock:
+            self._db.execute(
+                "INSERT INTO lists (provider, source_id, title, cover_url, total, place, shown, mode, seen_at)"
+                " VALUES (?,?,?,?,?,(SELECT COALESCE(MAX(place), 0) + 1 FROM lists),1,?,?) ON CONFLICT (provider, source_id)"
+                " DO UPDATE SET title = excluded.title, shown = 1, mode = excluded.mode",
+                (provider, source_id, title, cover_url, total, mode, 0))
+
+    def save_list_songs(self, provider: str, source_id: str, read_as: str, items: list[dict], left_out: list[dict],
+                        gone: list[dict], total: int) -> None:
+        with self._lock:
+            self._db.execute("UPDATE lists SET read_as = ?, read_at = ?, items = ?, left_out = ?, gone = ?, total = ?"
+                             " WHERE provider = ? AND source_id = ?",
+                             (read_as, time.time(), json.dumps(items), json.dumps(left_out), json.dumps(gone), total, provider, source_id))
+
+    def set_list(self, provider: str, source_id: str, shown: int | None = None, skipped: str | None = None) -> None:
+        with self._lock:
+            self._db.execute("UPDATE lists SET shown = COALESCE(?, shown), skipped = COALESCE(?, skipped)"
+                             " WHERE provider = ? AND source_id = ?", (shown, skipped, provider, source_id))
+
     def set_status(self, job_id: int, status: str, error: str = "", file_path: str | None = None,
                    only_if: tuple[str, ...] | None = None, finished_at: float | None = None) -> Job | None:
         """Change a job's status. With only_if, nothing happens unless the job is in one of those states."""
@@ -423,6 +483,21 @@ class Store:
     def playlist_in(self, provider: str, folder: str) -> dict | None:
         """The playlist that has this folder in the download folder."""
         return self._playlist("provider = ? AND folder = ? COLLATE NOCASE ORDER BY seen_at DESC LIMIT 1", (provider, folder))
+
+    def lists(self) -> list[dict]:
+        """My playlists that are there now, in their order."""
+        with self._lock:
+            rows = self._db.execute("SELECT * FROM lists WHERE place >= 0 ORDER BY place, provider").fetchall()
+        return [_to_list(row) for row in rows]
+
+    def list_of(self, provider: str, source_id: str) -> dict | None:
+        with self._lock:
+            row = self._db.execute("SELECT * FROM lists WHERE provider = ? AND source_id = ?", (provider, source_id)).fetchone()
+        return _to_list(row) if row else None
+
+    def lists_seen_at(self) -> float:
+        with self._lock:
+            return self._db.execute("SELECT COALESCE(MAX(seen_at), 0) FROM lists").fetchone()[0]
 
     def target_used_by_other(self, target: str, provider: str, source_id: str) -> bool:
         """True when a different item already uses this file name."""

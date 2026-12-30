@@ -1,0 +1,267 @@
+"""My playlists: which ones there are, what is new in each, and getting only that.
+
+The list comes from Spotify (my own playlists and Liked Songs) and from YouTube playlists that were added
+by their link. It is looked at when the app opens and on request, never more. Reading costs Spotify little:
+the list says which playlists changed since the last time, and only those are read again. Playlists that
+are not on this PC are listed by name only, and read when they are opened.
+
+Two rules: nothing is ever deleted here, and nothing is downloaded without being asked for.
+"""
+
+import json
+import os
+import threading
+import time
+from dataclasses import asdict
+
+from . import spotify_auth
+from .collection import is_folder_of
+from .providers.base import Item, ProviderError, Resolved
+from .providers.spotify import LIKED
+
+LOOK_AGAIN_AFTER = 30 * 60  # seconds: opening the app again soon after does not look again
+_START_DELAY = 4.0  # the window opens first
+_PAUSE = 0.12  # between two playlists, to be easy on Spotify
+
+
+class NoSuchList(Exception):
+    """This playlist is not on the list (any more)."""
+
+
+class Playlists:
+    def __init__(self, state) -> None:
+        self._state = state
+        self._store = state.store
+        self._lock = threading.Lock()
+        self._closing = threading.Event()
+        self._looker: threading.Thread | None = None
+        self.problem = ""  # why the last look did not work, written for the user
+        self.start_delay, self.pause = _START_DELAY, _PAUSE
+
+    # ---- looking -----------------------------------------------------------
+
+    def start(self) -> None:
+        """One quiet look after the app opened."""
+        if self._ready() and time.time() - self._store.lists_seen_at() > LOOK_AGAIN_AFTER:
+            self.look(self.start_delay, quiet=True)
+
+    def close(self) -> None:
+        self._closing.set()
+        if self._looker is not None and self._looker.is_alive():
+            self._looker.join(3)
+
+    @property
+    def looking(self) -> bool:
+        return self._looker is not None and self._looker.is_alive()
+
+    def _ready(self) -> bool:
+        return bool(spotify_auth.is_logged_in() or any(row["provider"] == "youtube" for row in self._store.lists()))
+
+    def look(self, delay: float = 0.0, quiet: bool = False) -> bool:
+        """Look for new songs in the background. False when it is doing that already."""
+        with self._lock:
+            if self.looking or self._closing.is_set():
+                return False
+            self._looker = threading.Thread(target=self._look, args=(delay, quiet), name="playlists", daemon=True)
+            self._looker.start()
+            return True
+
+    def _look(self, delay: float, quiet: bool) -> None:
+        if self._closing.wait(delay):
+            return
+        self._tell(looking=True)
+        self.problem = ""
+        try:
+            self._state.collection.refresh()
+            if spotify_auth.is_logged_in():
+                mine = self._state.provider("spotify").my_lists()
+                self._store.save_lists("spotify", mine)
+                self._tell(looking=True)
+            on_tree = self._on_tree()
+            for row in self._store.lists():
+                if not on_tree(row) or (row["read_as"] == row["snapshot"] and row["provider"] == "spotify"):
+                    continue
+                if self._closing.wait(self.pause):
+                    return
+                try:
+                    self._read(row)
+                except ProviderError:
+                    if row["provider"] == "spotify":
+                        raise  # no internet, or Spotify asks for a break: the others would fail the same way
+                self._tell(looking=True, card=self.card(self._store.list_of(row["provider"], row["source_id"])))
+        except ProviderError as exc:
+            self.problem = "" if quiet and "log in" not in str(exc) else str(exc)
+        finally:
+            if not self._closing.is_set():
+                self._looker = None  # from here on it is over, also for whoever asks because of this event
+                self._tell(looking=False)
+
+    def _tell(self, **more) -> None:
+        self._state.hub.publish({"type": "playlists", **more})
+
+    def _read(self, row: dict) -> None:
+        """Read the songs of one playlist and remember them."""
+        provider = self._state.provider(row["provider"])
+        before = _items(row)
+        if row["provider"] == "youtube":
+            resolved = provider.resolve(f"https://www.youtube.com/playlist?list={row['source_id']}")
+        elif row["source_id"] == LIKED:
+            resolved = provider.liked(before, row["items"], len(row["left_out"]))
+        else:
+            resolved = provider.resolve(f"spotify:playlist:{row['source_id']}")
+        now = {item.source_id for item in resolved.items}
+        # A song that left the playlist: its file stays, the page only says so.
+        gone = {song["id"]: song for song in row["gone"] if song["id"] not in now}
+        gone |= {item.source_id: {"id": item.source_id, "title": item.title, "artist": item.artist}
+                 for item in before if item.source_id not in now}
+        self._store.save_list_songs(row["provider"], row["source_id"], row["snapshot"], _packed(resolved), resolved.left_out,
+                                    list(gone.values()), len(resolved.items) + len(resolved.left_out))
+        if self._store.playlist(row["provider"], row["source_id"]):
+            resolved.title, resolved.cover_url, resolved.source_id = row["title"], row["cover_url"], row["source_id"]
+            self._state.keep_playlist(row["provider"], resolved, self._state.folder_of(row["provider"], resolved)[0])
+
+    # ---- what is where -----------------------------------------------------
+
+    def _on_tree(self):
+        """Says for each playlist whether it hangs in the tree: because it has a folder on this PC, or by hand."""
+        collection, settings = self._state.collection, self._state.settings
+        folders = {*(collection.folders("music", collection.music) if collection.music else ()),
+                   *collection.folders("downloads", settings.output_path("spotify")),
+                   *collection.folders("downloads", settings.output_path("youtube"))}
+        titles = {name.casefold() for name in folders}
+
+        def on_tree(row: dict) -> bool:
+            if row["shown"] is not None:
+                return bool(row["shown"])
+            known = self._store.playlist(row["provider"], row["source_id"])
+            if known and (known["folder"].casefold() in titles or (known["home"] and os.path.isdir(known["home"]))):
+                return True
+            return any(is_folder_of(name, row["title"]) for name in folders)
+
+        return on_tree
+
+    def _resolved(self, row: dict) -> Resolved:
+        return Resolved("playlist", row["title"], _items(row), row["cover_url"], row["source_id"], row["left_out"])
+
+    def _sorted(self, row: dict) -> tuple[Resolved, dict[str, list[Item]]]:
+        """The songs of a playlist by how things stand: have, coming, new, aside (not wanted) and failed."""
+        state = self._state
+        resolved = self._resolved(row)
+        folder, home = state.folder_of(row["provider"], resolved)
+        homes = state.queue.homes(row["provider"], folder, home)
+        groups: dict[str, list[Item]] = {name: [] for name in ("have", "coming", "new", "aside", "failed")}
+        skipped = set(row["skipped"])
+        for item in {item.source_id: item for item in resolved.items}.values():  # a song can be in a playlist twice
+            already, _path = state.queue.look_up(item, row["mode"], homes)
+            if already == "downloaded":
+                name = "have"
+            elif already == "in queue":
+                name = "coming"
+            elif not already and row["mode"] == "audio" and state.collection.on_phone(item):
+                name = "have"
+            elif item.source_id in skipped:
+                name = "aside"
+            elif self._store.find(item.provider, item.source_id, row["mode"], ("failed",)):
+                name = "failed"
+            else:
+                name = "new"
+            groups[name].append(item)
+        return resolved, groups
+
+    def card(self, row: dict, up: bool = True) -> dict:
+        """What a lantern shows. A playlist that was never read is only a name and a number."""
+        card = {"id": f"{row['provider']}:{row['source_id']}", "provider": row["provider"], "liked": row["source_id"] == LIKED,
+                "title": row["title"], "cover_url": row["cover_url"], "total": row["total"], "up": up,
+                "read": bool(row["read_at"]), "have": 0, "new": 0, "coming": 0, "failed": 0}
+        if up and row["read_at"]:
+            _resolved, groups = self._sorted(row)
+            card |= {name: len(groups[name]) for name in ("have", "new", "coming", "failed")}
+        return card
+
+    def overview(self) -> dict:
+        self._state.collection.refresh()
+        on_tree = self._on_tree()
+        return {"lists": [self.card(row, on_tree(row)) for row in self._store.lists()], "looking": self.looking,
+                "looked_at": self._store.lists_seen_at(), "problem": self.problem, "logged_in": spotify_auth.is_logged_in(),
+                "may_liked": spotify_auth.may("user-library-read"), "login_ends": spotify_auth.ends_at()}
+
+    def _row(self, list_id: str) -> dict:
+        provider, _, source_id = list_id.partition(":")
+        row = self._store.list_of(provider, source_id)
+        if row is None:
+            raise NoSuchList()
+        return row
+
+    def details(self, list_id: str) -> dict:
+        """One playlist with its songs. Reads it first when that was never done, or when it changed since."""
+        row = self._row(list_id)
+        locked = row["source_id"] == LIKED and not spotify_auth.may("user-library-read")
+        if not locked and (not row["read_at"] or (row["provider"] == "spotify" and row["read_as"] != row["snapshot"])):
+            self._read(row)
+            row = self._row(list_id)
+        self._state.collection.refresh()
+        resolved, groups = self._sorted(row)
+        added = {song["item"]["source_id"]: song.get("added", "") for song in row["items"]}
+        latest = lambda items: sorted(items, key=lambda item: added.get(item.source_id, ""), reverse=True)
+        view = lambda item: {"id": item.source_id, "title": item.title, "artist": item.artist, "seconds": item.duration_seconds}
+        here = lambda song: bool(self._state.queue.where(Item(row["provider"], song["id"], "", song["title"], song["artist"]), row["mode"]))
+        dates = [added[item.source_id] for item in groups["new"] if added.get(item.source_id)]
+        up = self._on_tree()(row)
+        return {**self.card(row, up), **{name: len(groups[name]) for name in ("have", "coming", "failed")}, "new": len(groups["new"]),
+                "locked": locked, "since": min(dates)[:10] if dates else "",
+                "songs": [view(item) for item in latest(groups["new"])], "aside": [view(item) for item in latest(groups["aside"])],
+                "last": [view(item) for item in latest(groups["have"])[:5]], "next": [view(item) for item in groups["coming"][:6]],
+                "gone": sum(1 for song in row["gone"] if here(song)), "left_out": resolved.left_out}
+
+    # ---- asking for songs --------------------------------------------------
+
+    def get(self, list_id: str, songs: list[str] | None = None) -> list:
+        """Queue what is new in a playlist, or only the songs named. New ones that are not named are not wanted:
+        they are put aside, so they are not new again next time, but can still be picked."""
+        row = self._row(list_id)
+        if not row["read_at"]:
+            self._read(row)
+            row = self._row(list_id)
+        resolved, groups = self._sorted(row)
+        new = {item.source_id: item for item in groups["new"]}
+        if songs is None:
+            chosen = list(new.values())
+        else:
+            wanted = set(songs)
+            chosen = [item for item in groups["new"] + groups["aside"] if item.source_id in wanted]
+            left = set(row["skipped"]) | set(new)
+            self._store.set_list(row["provider"], row["source_id"], skipped=json.dumps(sorted(left - wanted)))
+        if not chosen:
+            return []
+        self._store.set_list(row["provider"], row["source_id"], shown=1)
+        settings = self._state.settings
+        return self._state.enqueue(row["provider"], resolved, chosen, row["mode"], settings.audio_format, settings.video_quality)
+
+    def hang(self, list_id: str, up: bool) -> None:
+        """Up into the tree, or down to the others. Only where it is shown changes; the files stay as they are."""
+        row = self._row(list_id)
+        self._store.set_list(row["provider"], row["source_id"], shown=int(up))
+        if up and not row["read_at"]:
+            self._read(row)
+
+    def add(self, link: str, mode: str) -> dict:
+        """A YouTube playlist moves in with its link."""
+        youtube = self._state.provider("youtube")
+        if self._state.provider("spotify").handles(link):
+            raise ProviderError("Your own Spotify playlists are here by themselves. This is for YouTube playlists.")
+        if not youtube.handles(link):
+            raise ProviderError("This is not a link to a YouTube playlist.")
+        resolved = youtube.resolve(link)
+        if resolved.kind != "playlist" or not resolved.source_id:
+            raise ProviderError("This link is a single video. Open the playlist on YouTube and copy the link there.")
+        self._store.add_list("youtube", resolved.source_id, resolved.title, resolved.cover_url, len(resolved.items), mode)
+        self._store.save_list_songs("youtube", resolved.source_id, "", _packed(resolved), resolved.left_out, [], len(resolved.items))
+        return self.card(self._row(f"youtube:{resolved.source_id}"))
+
+
+def _items(row: dict) -> list[Item]:
+    return [Item(**song["item"]) for song in row["items"]]
+
+
+def _packed(resolved: Resolved) -> list[dict]:
+    return [{"item": asdict(item), "added": resolved.added.get(item.source_id, "")} for item in resolved.items]

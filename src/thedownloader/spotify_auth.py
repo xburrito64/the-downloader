@@ -24,7 +24,8 @@ TOKEN_URL = "https://accounts.spotify.com/api/token"
 # was refused with "redirect_uri: Not matching configuration", so the port is fixed.
 REDIRECT_PORT = 43117
 REDIRECT_URI = f"http://127.0.0.1:{REDIRECT_PORT}/callback"
-SCOPES = "playlist-read-private playlist-read-collaborative"
+SCOPES = "playlist-read-private playlist-read-collaborative user-library-read"  # the last one is for Liked Songs
+LOGIN_LASTS = 180 * 24 * 3600  # Spotify ends a login six months after it was made, however much it is used
 _LOGIN_TIMEOUT = 300  # seconds to finish the login in the browser
 _EXPIRY_MARGIN = 60  # refresh a little before the token really expires
 
@@ -104,12 +105,15 @@ def _request_token(data: dict) -> dict:
     return response.json()
 
 
-def _stored(token_response: dict, previous_refresh: str = "") -> dict:
+def _stored(token_response: dict, previous: dict | None = None) -> dict:
+    previous = previous or {"logged_in_at": time.time()}
     return {
         "access_token": token_response["access_token"],
         # Spotify may leave the refresh token out when refreshing; then the old one stays valid.
-        "refresh_token": token_response.get("refresh_token") or previous_refresh,
+        "refresh_token": token_response.get("refresh_token") or previous.get("refresh_token", ""),
         "expires_at": time.time() + int(token_response.get("expires_in", 3600)),
+        "scope": token_response.get("scope") or previous.get("scope", ""),
+        **({"logged_in_at": previous["logged_in_at"]} if previous.get("logged_in_at") else {}),
     }
 
 
@@ -168,6 +172,17 @@ def is_logged_in() -> bool:
     return _load_token() is not None
 
 
+def may(scope: str) -> bool:
+    """Whether the login allows something. Logins from before that was noted allow only what was asked for then."""
+    return scope in ((_load_token() or {}).get("scope") or "").split()
+
+
+def ends_at() -> float:
+    """When Spotify will end this login, in seconds since 1970. 0 when logged out, or when it is not known."""
+    token = _load_token() or {}
+    return token["logged_in_at"] + LOGIN_LASTS if token.get("logged_in_at") else 0
+
+
 def access_token(client_id: str, force_refresh: bool = False) -> str:
     """A valid access token, refreshed when needed."""
     token = _load_token()
@@ -183,6 +198,6 @@ def access_token(client_id: str, force_refresh: bool = False) -> str:
         if "invalid_grant" in str(exc) or "revoked" in str(exc).lower():
             raise SpotifyAuthError("The Spotify login has expired. Please log in again.") from exc
         raise
-    stored = _stored(refreshed, previous_refresh=token["refresh_token"])
+    stored = _stored(refreshed, token)
     _save_token(stored)
     return stored["access_token"]

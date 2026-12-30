@@ -66,6 +66,14 @@ def _is_in(path: str | Path, folder: str | Path) -> bool:
     return inside.startswith(outside + os.sep)
 
 
+def _first_folder(path: str, root: str | Path) -> str:
+    """The folder right inside root that a file is in. "" when it is not in one."""
+    if not _is_in(path, root):
+        return ""
+    first, more, _name = path[len(str(root).rstrip("\\/")) + 1:].partition(os.sep)
+    return first if more else ""
+
+
 def _list(folder: Path, place: str, without: Path | None = None) -> dict[str, Song] | None:
     """Every song in a folder and the folders in it. None when the folder is not there."""
     found: dict[str, Song] = {}
@@ -255,6 +263,7 @@ class Collection:
         songs = list(self._songs.values())
         self._here = _Index(song for song in songs if song.place != "phone")
         self._phone = _Index(song for song in songs if song.place == "phone")
+        self._folders: dict[tuple[str, str], dict[str, list[Song]]] = {}
 
     @property
     def reading(self) -> bool:
@@ -266,6 +275,18 @@ class Collection:
     def songs(self, place: str) -> list[Song]:
         with self._lock:
             return [song for song in self._songs.values() if song.place == place]
+
+    def folders(self, place: str, root: Path) -> dict[str, list[Song]]:
+        """The folders right inside root, each with all songs in it. Remembered until something changes."""
+        with self._lock:
+            known = self._folders.get((place, str(root)))
+            if known is None:
+                known = self._folders[place, str(root)] = {}
+                for song in self._songs.values():
+                    name = _first_folder(song.path, root) if song.place == place else ""
+                    if name:
+                        known.setdefault(name, []).append(song)
+            return known
 
     def _names(self, item: Item) -> list[str]:
         template = self._settings.spotify_template if item.provider == "spotify" else self._settings.youtube_template
@@ -290,18 +311,14 @@ class Collection:
             return None
         if remembered and _is_in(remembered, self.music) and os.path.isdir(remembered):
             return Path(remembered)
-        folders: dict[str, list[Song]] = {}
-        for song in self.songs("music"):
-            inside = Path(os.path.relpath(song.path, self.music)).parts
-            if len(inside) > 1:
-                folders.setdefault(inside[0], []).append(song)
+        folders = self.folders("music", self.music)
         named = [name for name in folders if is_folder_of(name, title)]
         if named:
             return self.music / max(named, key=lambda name: max(song.mtime for song in folders[name]))
         if len(items) >= 5:
             shared: dict[str, int] = {}
             for item in items:
-                for name in {Path(os.path.relpath(song.path, self.music)).parts[0] for song in self.find(item) if song.place == "music"}:
+                for name in {_first_folder(song.path, self.music) for song in self.find(item) if song.place == "music"}:
                     shared[name] = shared.get(name, 0) + 1
             for name, count in sorted(shared.items(), key=lambda pair: -pair[1]):
                 if name in folders and count / max(len(items), len(folders[name])) >= 0.6:

@@ -40,6 +40,7 @@ class Resolved:
     source_id: str = ""  # the playlist's or album's own ID, so it is known again after it was renamed
     # What is in the list but cannot be downloaded: {"title": its name or "", "why": "podcast episode", ...}
     left_out: list[dict] = field(default_factory=list)
+    added: dict[str, str] = field(default_factory=dict)  # source_id -> when it was put into the list, as Spotify writes it
 
 
 @dataclass

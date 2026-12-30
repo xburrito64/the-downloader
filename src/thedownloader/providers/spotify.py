@@ -21,6 +21,7 @@ from .youtube import YouTubeProvider
 _FALLBACKS = 3  # how many trusted recordings are tried when YouTube blocks the first ones
 
 API = "https://api.spotify.com/v1"
+LIKED = "liked"  # stands for Liked Songs, which is no playlist with an ID of its own
 _LINK = re.compile(
     r"(?:https?://open\.spotify\.com/(?:intl-[a-z]{2,3}/)?(track|album|playlist)/|spotify:(track|album|playlist):)"
     r"([A-Za-z0-9]{22})"
@@ -194,7 +195,10 @@ class SpotifyProvider:
     def _resolve_playlist(self, playlist_id: str) -> Resolved:
         info = self._get(f"{API}/playlists/{playlist_id}", {"fields": "name,images"})
         entries = self._pages(f"{API}/playlists/{playlist_id}/items", {"limit": 50, "additional_types": "track,episode"})
-        items, left_out = [], []
+        return self._from_entries(entries, info.get("name") or "Playlist", _largest_image(info.get("images")), playlist_id)
+
+    def _from_entries(self, entries: list[dict], title: str, cover_url: str, source_id: str) -> Resolved:
+        items, left_out, added = [], [], {}
         for entry in entries:
             # "item" is the current field name; "track" is the old one, kept as a fallback.
             track = entry.get("item") or entry.get("track")
@@ -204,14 +208,65 @@ class SpotifyProvider:
                 left_out.append({"title": " - ".join(filter(None, (artists, (track or {}).get("name")))), "why": why})
             else:
                 items.append(_to_item(track))
-        return Resolved(
-            kind="playlist",
-            title=info.get("name") or "Playlist",
-            items=items,
-            cover_url=_largest_image(info.get("images")),
-            source_id=playlist_id,
-            left_out=left_out,
-        )
+                added[track["id"]] = entry.get("added_at") or ""
+        return Resolved("playlist", title, items, cover_url, source_id, left_out, added)
+
+    # ---- my playlists ----------------------------------------------------
+
+    def my_lists(self) -> list[dict]:
+        """Liked Songs and every playlist I own or work on with others, in Spotify's order. "snapshot" changes
+        whenever the playlist does, so an unchanged one need not be read again."""
+        try:
+            me = self._get(f"{API}/me").get("id")
+            found = [self._liked_overview()]
+            for entry in self._pages(f"{API}/me/playlists", {"limit": 50}):
+                if entry.get("id") and ((entry.get("owner") or {}).get("id") == me or entry.get("collaborative")):
+                    # "items" is the current field name; "tracks" is the old one.
+                    count = (entry.get("items") or entry.get("tracks") or {}).get("total") or 0
+                    found.append({"source_id": entry["id"], "title": entry.get("name") or "Playlist", "total": count,
+                                  "cover_url": _largest_image(entry.get("images")), "snapshot": entry.get("snapshot_id") or ""})
+        except (_Forbidden, _NotFound):
+            raise ProviderError("Spotify does not show your playlists to the app. Please log in again.") from None
+        return list({entry["source_id"]: entry for entry in found}.values())
+
+    def _liked_overview(self) -> dict:
+        """Liked Songs has no snapshot. How many there are and which came last does the same job."""
+        liked = {"source_id": LIKED, "title": "Liked Songs", "cover_url": "", "total": 0, "snapshot": ""}
+        if spotify_auth.may("user-library-read"):
+            try:
+                page = self._get(f"{API}/me/tracks", {"limit": 1})
+            except (_Forbidden, _NotFound):
+                return liked
+            first = next(iter(page.get("items") or []), {})
+            liked |= {"total": page.get("total") or 0,
+                      "snapshot": f"{page.get('total')} {first.get('added_at')} {(first.get('track') or {}).get('id')}"}
+        return liked
+
+    def liked(self, known: list[Item], packed: list[dict], left_out: int = 0) -> Resolved:
+        """Liked Songs, the newest first. known: what was read last time (packed: with when it was added). Often
+        only a few came on top, and then the rest need not be read again."""
+        old = {item.source_id for item in known}
+        fresh: list[dict] = []
+        try:
+            page = self._get(f"{API}/me/tracks", {"limit": 50})
+            total = page.get("total") or 0
+            while True:
+                entries = [entry for entry in page.get("items") or [] if entry]
+                for number, entry in enumerate(entries):
+                    if (entry.get("track") or {}).get("id") in old:
+                        if not left_out and total == len(fresh) + number + len(known):
+                            resolved = self._from_entries(fresh + entries[:number], "Liked Songs", "", LIKED)
+                            resolved.items += known
+                            resolved.added |= {song["item"]["source_id"]: song.get("added", "") for song in packed}
+                            return resolved
+                        old = set()  # something was taken out as well: read all of it
+                        break
+                fresh += entries
+                if not page.get("next"):
+                    return self._from_entries(fresh, "Liked Songs", "", LIKED)
+                page = self._get(page["next"])
+        except (_Forbidden, _NotFound):
+            raise ProviderError("Spotify does not show your Liked Songs to the app. Please log in again.") from None
 
     # ---- matching and downloading ----------------------------------------
 

@@ -34,6 +34,7 @@ from .mechanic import Trouble
 from .providers import soundcloud
 from .providers.base import ProviderError, Resolved
 from .providers.youtube import LOGIN_SOURCES, test_login
+from .playlists import NoSuchList, Playlists
 from .putaway import NoMusicFolder, PutAway
 from .tophone import NoPhone, ToPhone
 from .queue import DownloadQueue
@@ -148,6 +149,7 @@ class AppState:
         self.queue.collection = self.collection
         self.put_away = PutAway(store, settings, self.collection, self.hub.publish)
         self.to_phone = ToPhone(self.collection, self.hub.publish)
+        self.playlists = Playlists(self)
         self.mechanic = None  # keeps the engine new; missing in most tests
         self._resolved: OrderedDict[int, tuple[str, Resolved]] = OrderedDict()
         self._next_resolve_id = 1
@@ -194,6 +196,15 @@ class AppState:
         self.store.save_playlist(provider, resolved.source_id, resolved.kind, resolved.title, resolved.cover_url,
                                  folder, resolved.items, resolved.left_out)
 
+    def enqueue(self, provider: str, resolved: Resolved, items: list, mode: str, audio_format: str, video_quality: str,
+                force: bool | set[str] = False) -> list:
+        """Queue songs of a link. Those of a playlist or album go into its folder."""
+        group = resolved.title if resolved.kind in ("playlist", "album") else ""
+        folder, home = self.folder_of(provider, resolved) if group else ("", None)
+        if group and resolved.source_id:
+            self.keep_playlist(provider, resolved, folder)
+        return self.queue.add(items, mode, audio_format, video_quality, group, force=force, folder=folder, home=home)
+
     def provider(self, name: str):
         return next(p for p in self.providers if p.name == name)
 
@@ -203,6 +214,16 @@ class AppState:
 def _is_match(value) -> bool:
     """A YouTube video ID, or a SoundCloud track address as the app stores it."""
     return isinstance(value, str) and (bool(_VIDEO_ID.match(value)) or soundcloud.is_track(value))
+
+
+def _told(added: list) -> dict:
+    """What came of queueing songs, for the window."""
+    return {
+        "queued": sum(1 for entry in added if entry.result == "queued"),
+        "copied": sum(1 for entry in added if entry.job.copy_of),
+        "skipped": sum(1 for entry in added if entry.result != "queued"),
+        "jobs": [{**entry.job.summary(), "result": entry.result} for entry in added],
+    }
 
 
 def _is_int(value) -> bool:
@@ -313,6 +334,8 @@ def create_app(state: AppState) -> Starlette:
                 return JSONResponse({"detail": exc.detail}, status_code=exc.status)
             except ProviderError as exc:
                 return JSONResponse({"detail": str(exc)}, status_code=422)
+            except NoSuchList:
+                return JSONResponse({"detail": "This playlist is no longer there."}, status_code=404)
             return JSONResponse(result)
 
         return Route(path, endpoint, methods=[method])
@@ -327,6 +350,7 @@ def create_app(state: AppState) -> Starlette:
             "ready": all(check.ok for check in checks if check.required),
             "spotify_logged_in": spotify_auth.is_logged_in(),
             "spotify_login_state": state.spotify_login_state,
+            "spotify_login_ends": spotify_auth.ends_at(),
             "spotify_redirect_uri": spotify_auth.REDIRECT_URI,
             "version": _version(),
             "library_note": state.store.health,
@@ -358,6 +382,7 @@ def create_app(state: AppState) -> Starlette:
             try:
                 spotify_auth.login(state.settings.spotify_client_id)
                 state.spotify_login_state = "done"
+                state.playlists.look()
             except spotify_auth.SpotifyAuthError as exc:
                 state.spotify_login_state = str(exc)
             state.hub.publish({"type": "spotify", "state": state.spotify_login_state,
@@ -459,24 +484,47 @@ def create_app(state: AppState) -> Starlette:
             matches[int(key)] = video_id
 
         items = [replace(resolved.items[i], match_id=matches.get(i, "")) for i in dict.fromkeys(indexes)]
-        group = resolved.title if resolved.kind in ("playlist", "album") else ""
         if isinstance(force, list):  # these again, although they are there; the others only if they are missing
             force = {resolved.items[i].source_id for i in force if 0 <= i < total}
-        folder, home = state.folder_of(provider_name, resolved) if group else ("", None)
-        if group and resolved.source_id:
-            state.keep_playlist(provider_name, resolved, folder)
-        added = state.queue.add(items, mode, audio_format, video_quality, group, force=force, folder=folder, home=home)
+        added = state.enqueue(provider_name, resolved, items, mode, audio_format, video_quality, force)
 
         # Remember the last choice for next time.
         if (state.settings.mode, state.settings.audio_format, state.settings.video_quality) != (mode, audio_format, video_quality):
             state.settings.mode, state.settings.audio_format, state.settings.video_quality = mode, audio_format, video_quality
             config.save(state.settings, state.settings_file)
-        return {
-            "queued": sum(1 for entry in added if entry.result == "queued"),
-            "copied": sum(1 for entry in added if entry.job.copy_of),
-            "skipped": sum(1 for entry in added if entry.result != "queued"),
-            "jobs": [{**entry.job.summary(), "result": entry.result} for entry in added],
-        }
+        return _told(added)
+
+    # ---- my playlists ----------------------------------------------------
+
+    def my_playlists(_request: Request, _body: dict):
+        return state.playlists.overview()
+
+    def playlist_details(request: Request, _body: dict):
+        return state.playlists.details(request.query_params.get("id", ""))
+
+    def playlists_look(_request: Request, _body: dict):
+        return {"started": state.playlists.look()}
+
+    def playlists_get(_request: Request, body: dict):
+        """Queue what is new in some playlists. "songs" names some of one playlist's songs."""
+        chosen, songs = body.get("ids"), body.get("songs")
+        if not isinstance(chosen, list) or not all(isinstance(entry, str) for entry in chosen) or len(chosen) > 1000:
+            raise ApiError(422, "Choose a playlist.")
+        if songs is not None and (len(chosen) != 1 or not isinstance(songs, list) or not all(isinstance(song, str) for song in songs)):
+            raise ApiError(422, "The selection is not valid.")
+        return _told([entry for list_id in chosen for entry in state.playlists.get(list_id, songs)])
+
+    def playlists_hang(_request: Request, body: dict):
+        if not isinstance(body.get("id"), str) or not isinstance(body.get("up"), bool):
+            raise ApiError(422, "Choose a playlist.")
+        state.playlists.hang(body["id"], body["up"])
+        return {"ok": True}
+
+    def playlists_add(_request: Request, body: dict):
+        link = body.get("link")
+        if not isinstance(link, str) or not link.strip() or len(link) > 2000:
+            raise ApiError(422, "Paste a link first.")
+        return state.playlists.add(link.strip(), _choice(body, "mode", _MODES, "audio"))
 
     def get_queue(_request: Request, _body: dict):
         return [job.summary() for job in state.store.list(ACTIVE, limit=5000)]
@@ -750,11 +798,13 @@ def create_app(state: AppState) -> Starlette:
         state.hub.attach(asyncio.get_running_loop())
         state.queue.start()
         state.collection.start()
+        state.playlists.start()
         if state.mechanic is not None:
             state.mechanic.start()
         yield
         if state.mechanic is not None:
             state.mechanic.close()
+        state.playlists.close()
         state.to_phone.close()
         state.collection.close()
         # Running downloads go back to the queue and continue at the next start.
@@ -779,6 +829,12 @@ def create_app(state: AppState) -> Starlette:
         route("/api/jobs/{job_id:int}/rematch", "POST", job_rematch, with_body=True),  # before the general one below
         route("/api/jobs/{job_id:int}/{action}", "POST", job_action),
         route("/api/listen", "POST", listen, with_body=True),
+        route("/api/playlists", "GET", my_playlists),
+        route("/api/playlists/one", "GET", playlist_details),
+        route("/api/playlists/look", "POST", playlists_look),
+        route("/api/playlists/get", "POST", playlists_get, with_body=True),
+        route("/api/playlists/hang", "POST", playlists_hang, with_body=True),
+        route("/api/playlists/add", "POST", playlists_add, with_body=True),
         route("/api/put-away", "GET", put_away_waiting),
         route("/api/put-away", "POST", put_away_go, with_body=True),
         route("/api/put-away/undo", "POST", put_away_undo),
