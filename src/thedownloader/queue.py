@@ -15,7 +15,7 @@ from pathlib import Path
 
 from . import naming, pacing, tagging
 from .collection import UNFINISHED as _NEW
-from .collection import _is_in
+from .collection import _is_in, is_folder_of
 from .config import Settings
 from .errors import CONNECTION, LOGIN_UNREADABLE, NO_MATCH, REMOVED, SEARCH_FAILED, SIGN_IN, SLOW_DOWN, explain, suspicious
 from .providers import soundcloud
@@ -123,6 +123,15 @@ class DownloadQueue:
         if self.collection is not None and mode == "audio":
             paths += [song.path for song in self.collection.find(item)]
         return [Path(path) for path in {os.path.normcase(path): path for path in reversed(paths)}.values()][::-1]
+
+    def file_of(self, job: Job) -> Path | None:
+        """Where a finished job's file is now, also after it was moved. A song can be in several playlists'
+        folders: then the one of the playlist this job belongs to."""
+        if job.file_path and os.path.isfile(job.file_path):
+            return Path(job.file_path)
+        paths = self.where(job.item, job.mode)
+        own = [path for path in paths if job.group_title and is_folder_of(path.parent.name, job.group_title)]
+        return next(iter(own or paths), None)
 
     def look_up(self, item: Item, mode: str, homes: list[Path] | None) -> tuple[str, Path | None]:
         """What is known about a song: "in queue", "downloaded", "elsewhere" or "", and its file.
@@ -240,9 +249,9 @@ class DownloadQueue:
         if job.status == "done":
             if not os.path.isfile(job.file_path):
                 # Moved by hand since. The wrong recording is replaced where it is now, not where it was.
-                moved = self.where(job.item, job.mode)
+                moved = self.file_of(job)
                 if moved:
-                    self._store.move_files([(job.file_path, str(moved[0]))])
+                    self._store.move_files([(job.file_path, str(moved))])
             self._before[job_id] = (job.item.match_id, job.finished_at)
         self._store.set_item(job_id, replace(job.item, match_id=video_id))
         self._requeue(job_id, self.REMATCHABLE)

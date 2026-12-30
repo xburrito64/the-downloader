@@ -1645,7 +1645,7 @@ Third stage of the improvement plan. The download folder turned out to be only a
 
 **Data:** two new tables and one new column (`jobs.copy_of`). Existing entries stay as they are, and the version before this one still opens the same file.
 
-**Tested:** 112 checks, with real small audio files. In a real music folder with 1830 songs (826 of them only in the cloud), read only: all found again, each in its own folder, 15 of 16 folders also without their name; a look takes 0.06 seconds, the first reading 13 seconds in the background, and no cloud file was fetched. With real downloads in a scratch folder: two songs known, two copied, one downloaded, put away and taken back.
+**Tested:** 113 checks, with real small audio files. On a copy of a real Library with 1851 finished songs, almost all moved since: every one found, none called gone, in 0.35 seconds. In a real music folder with 1830 songs (826 of them only in the cloud), read only: all found again, each in its own folder, 15 of 16 folders also without their name; a look takes 0.06 seconds, the first reading 13 seconds in the background, and no cloud file was fetched. With real downloads in a scratch folder: two songs known, two copied, one downloaded, put away and taken back.
 
 **Not tested:** a real Spotify playlist with podcast episodes in it (the request now asks for them by name), and a phone going out of reach in the middle of a look.
 

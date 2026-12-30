@@ -55,6 +55,12 @@ def _key(text: str) -> str:
     return unicodedata.normalize("NFC", text).casefold()
 
 
+def is_folder_of(folder: str, title: str) -> bool:
+    """True for a playlist's own folder: its name, with or without something in brackets behind it."""
+    wanted = _key(naming.safe_name(title))
+    return _key(folder) == wanted or _key(folder).startswith(wanted + " [")
+
+
 def _is_in(path: str | Path, folder: str | Path) -> bool:
     inside, outside = os.path.normcase(str(path)), os.path.normcase(str(folder)).rstrip("\\/")
     return inside.startswith(outside + os.sep)
@@ -289,8 +295,7 @@ class Collection:
             inside = Path(os.path.relpath(song.path, self.music)).parts
             if len(inside) > 1:
                 folders.setdefault(inside[0], []).append(song)
-        wanted = _key(naming.safe_name(title))
-        named = [name for name in folders if _key(name) == wanted or _key(name).startswith(wanted + " [")]
+        named = [name for name in folders if is_folder_of(name, title)]
         if named:
             return self.music / max(named, key=lambda name: max(song.mtime for song in folders[name]))
         if len(items) >= 5:

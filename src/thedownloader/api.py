@@ -505,7 +505,7 @@ def create_app(state: AppState) -> Starlette:
             raise ApiError(404, "No such download.")
         if action == "reveal":
             # The path comes from the history or the music folder, never from the request.
-            path = _file_of(job)
+            path = state.queue.file_of(job)
             if path is None:
                 raise ApiError(404, "The file is no longer there.")
             subprocess.Popen(["explorer", "/select,", str(path)])
@@ -521,20 +521,13 @@ def create_app(state: AppState) -> Starlette:
         actions[action](job_id)
         return state.store.get(job_id).summary()
 
-    def _file_of(job) -> Path | None:
-        """The file of a finished download, also after it was moved to the music folder."""
-        if job.file_path and Path(job.file_path).is_file():
-            return Path(job.file_path)
-        found = state.queue.where(job.item, job.mode)
-        return found[0] if found else None
-
     def _with_place(job) -> dict:
         """A Library entry, with where its file is now: "" where it was saved, "moved", "phone", "gone",
         or "away" when that cannot be said because its drive is not there."""
         entry = {**job.summary(), "where": "", "where_name": ""}
         if job.status != "done" or (job.file_path and Path(job.file_path).is_file()):
             return entry
-        path = _file_of(job)
+        path = state.queue.file_of(job)
         if path is not None:
             return {**entry, "where": "moved", "where_name": path.parent.name}
         phone = state.collection.on_phone(job.item) if job.mode == "audio" else None

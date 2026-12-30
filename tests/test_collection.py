@@ -277,6 +277,21 @@ class SharedSongs(CollectionCase):
         self.assertEqual(self.names(self.downloads / "Jammies"), [])
 
 
+    def test_the_right_copy_is_replaced(self):
+        queue, _away = self.ready()
+        self.get(queue, [track(1)], "Aaa")
+        job = self.get(queue, [track(1)], "Jammies.")[0].job
+        for name in ("Aaa", "Jammies"):
+            shutil.move(self.downloads / name, self.music / f"{name} [Nov 2026]")
+        self.read(queue.collection)
+        self.assertEqual(queue.file_of(self.store.get(job.id)).parent.name, "Jammies [Nov 2026]")
+        other = (self.music / "Aaa [Nov 2026]" / "Someone - Song 1.opus").stat().st_mtime_ns
+        self.assertTrue(queue.rematch(job.id, "abcdefghijk"))
+        self.assertTrue(queue.wait_until_idle(5))
+        self.assertEqual(self.store.get(job.id).file_path, str(self.music / "Jammies [Nov 2026]" / "Someone - Song 1.opus"))
+        self.assertEqual((self.music / "Aaa [Nov 2026]" / "Someone - Song 1.opus").stat().st_mtime_ns, other)
+
+
 class PuttingAway(CollectionCase):
     def test_away_and_back(self):
         queue, away = self.ready()
