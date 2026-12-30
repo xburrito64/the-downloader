@@ -43,7 +43,9 @@ _NAMES = {
 _SPOTIFY_ID = re.compile(r"(?:^|[:/])([A-Za-z0-9]{22})(?:$|\?)")
 _ISRC = re.compile(r"^[A-Z]{2}[A-Z0-9]{8,12}$")
 _DASH = re.compile(r"\s+[-\u2013\u2014]\s+|\t+")
-_SUMS = ("=", "+", "-", "@", "\t", "\r")  # how a cell begins that Excel would work out
+# Where Excel could see a cell that begins like a sum. In many countries it splits at ";" and not at ",", so one can
+# begin in the middle of a title too.
+_SUM = re.compile(r"""(^\s*|[;\t\r\n][\s"]*)('*)(?=[=+\-@])""")
 _NUMBERED = re.compile(r"^\s*\d{1,4}\s*[.)]\s+")
 
 
@@ -51,8 +53,12 @@ _NUMBERED = re.compile(r"^\s*\d{1,4}\s*[.)]\s+")
 
 def _inert(cell) -> str:
     """A song called "=1+1" must not be a sum when the list is opened in Excel. The mark is taken away when it is read."""
-    text = str(cell)
-    return f"'{text}" if text[:1] in _SUMS else text
+    return _SUM.sub(r"\1'\2", str(cell))
+
+
+def _told(cell: str) -> str:
+    """The cell as it was before _inert: exactly one mark less."""
+    return _SUM.sub(lambda found: found[1] + found[2][1:], cell)
 
 
 def write(path: Path, title: str, list_id: str, songs: list[dict]) -> bool:
@@ -137,8 +143,7 @@ def _table(text: str) -> tuple[list[dict[str, str]], bool] | None:
         columns = _columns(header)
         if "title" in columns and len(columns) > 1:
             rows = [row for row in csv.reader(io.StringIO(text.lstrip()), delimiter=sign) if any(cell.strip() for cell in row)][1:]
-            told = lambda cell: cell[1:] if cell[:1] == "'" and cell[1:2] in _SUMS else cell
-            tidy = [{what: told(row[place].strip()) if place < len(row) else "" for what, place in columns.items()} for row in rows]
+            tidy = [{what: _told(row[place].strip()) if place < len(row) else "" for what, place in columns.items()} for row in rows]
             return tidy, "length" in columns and "ms" in _plain(header[columns["length"]])
     return None
 

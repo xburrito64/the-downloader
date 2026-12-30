@@ -10,6 +10,7 @@ an image library to the engine just for this.
 
 import hashlib
 import os
+import re
 import subprocess
 import threading
 from pathlib import Path
@@ -19,6 +20,7 @@ from . import paths
 
 SIZE = 256        # pixels, square. Cards are 140 wide; this stays sharp on a high-DPI screen.
 WIDE = (384, 216)  # the 16:9 shape used for videos
+_PLAIN = re.compile(r"https://[A-Za-z0-9.-]+(/[!-\[\]-~]*)?")  # no port, no login, no backslash, nothing invisible
 _ALLOWED_DOMAINS = ("scdn.co", "spotifycdn.com", "ytimg.com", "ggpht.com", "lh3.googleusercontent.com", "yt3.googleusercontent.com", "sndcdn.com")
 _MAX_DOWNLOAD_BYTES = 5_000_000
 _MAX_FILES = 4000
@@ -35,6 +37,9 @@ def allowed(url: str) -> bool:
     The address comes from the UI, so without this check the engine could be
     asked to fetch anything, including addresses inside the home network.
     """
+    # An odd address can mean one server here and another one to the program that fetches it: only plain ones count.
+    if not _PLAIN.fullmatch(url):
+        return False
     if len(url) > 2000:
         return False
     try:

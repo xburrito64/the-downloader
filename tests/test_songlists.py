@@ -48,18 +48,20 @@ class Reading(unittest.TestCase):
         self.assertEqual(names(read("C:\\Music\\Natalie Imbruglia - Torn.mp3\n", "x.m3u")[0]), [("Natalie Imbruglia", "Torn", 0)])
 
     def test_a_title_is_never_a_formula(self):
-        titles = ["=1+1", "+44", "-", "@home", "'Til I Collapse", "=HYPERLINK(\"x\")"]
+        titles = ["=1+1", "+44", "-", "@home", "'Til I Collapse", "=HYPERLINK(\"x\")", "a;=1+1", "a; \"=1+1", "a, b;+1", "'=1", "a;'=1", "Don't; stop"]
         with tempfile.TemporaryDirectory() as folder:
             file = Path(folder) / "x.csv"
             songlists.write(file, "=List", "id", [{"item": asdict(Item("spotify", f"{n:022d}", "", title, "@me"))} for n, title in enumerate(titles)])
-            for cell in (cell for row in csv.reader(file.read_text("utf-8-sig").splitlines()) for cell in row):
-                self.assertNotIn(cell[:1], ("=", "+", "-", "@"))
+            for comma in ",;\t":   # Excel splits at another sign in other countries
+                for cell in (cell for row in csv.reader(file.read_text("utf-8-sig").splitlines(), delimiter=comma) for cell in row):
+                    self.assertNotIn(cell.strip()[:1], ("=", "+", "-", "@"), cell)
             found = songlists.read("x.csv", file.read_bytes())[0]
         self.assertEqual(([item.title for item in found.items], found.items[0].artist, found.title), (titles, "@me", "=List"))
 
     def test_covers_only_come_from_picture_servers(self):
         for wrong in ("http://i.scdn.co/a", "https://127.0.0.1/a", "https://evil.example/a", "https://i.scdn.co.evil.example/a",
-                      "https://sites.googleusercontent.com/a", "file:///c:/a"):
+                      "https://sites.googleusercontent.com/a", "https://evil.example\\.scdn.co/a", "https://evil.example\\@i.scdn.co/a",
+                      "https://x@i.scdn.co/a", "https://i.scdn.co:81/a", "https://i.scdn.co/a b", "https://i.scdn.co\n/a", "file:///c:/a"):
             with mock.patch("requests.get", side_effect=AssertionError("asked")):
                 self.assertIsNone(tagging.fetch_cover(wrong))
 
