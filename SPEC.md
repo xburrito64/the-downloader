@@ -1577,3 +1577,28 @@ What happened (the owner): the same "Python venv launcher is sorry to say ..." m
 **Side effect found:** a window opened by Claude also uses a private copy of the Library. On Dec 17 the owner used such a window to download 19 songs ("Rici 2"). The songs are in the normal music folder, but their 19 Library entries are only in the private copy. They are other songs than the 19 in "Rici", so nothing was downloaded twice. Settings are not affected. For testing, Claude should not open the app on the real data but with a separate `LOCALAPPDATA`, and only the owner's own double-click proves that it opens.
 
 **Tested:** the running app loads nothing from `AppData`, neither Python nor its packages. The new update steps, run on a separate copy whose `.venv` was on uv's usual Python, moved it to its own `.python` and it starts.
+
+### Dec 30, 2026: Keeping downloads alive (built on the side, waiting for the owner's try-out)
+
+First stage of a bigger improvement plan. Built on the branch `stage-1`, not on `main`: every copy of the app follows `main`, so unfinished work must not land there. It moves to `main` when the owner has tried it and says yes.
+
+**Engine:** yt-dlp 2026.10.26 to 2026.12.12 (with yt-dlp-ejs 0.9.0). The old one could no longer solve the challenges of YouTube's current player.
+
+**Three faults fixed**
+1. **YouTube's limit was read as a removed video.** YouTube words it as "Video unavailable. This content isn't available, try again later". The app said the video was gone, tried up to two other recordings (more requests while already being slowed down), and the rest of the list failed too. It is now recognised, also when the YouTube Music search meets it.
+2. **Without internet the whole list failed,** song by song. The queue now waits and looks every 10 seconds whether YouTube can be reached.
+3. **Other match deleted the old song before the new one had arrived.** The new recording is now downloaded beside it and takes its place in one step when complete. If it fails or is cancelled, the song is back as it was, with its old date and match. Picking a song again that is already there ("Have it") works the same way; before, yt-dlp saw the old file and downloaded nothing.
+
+**How the queue waits now** (`pacing.py` decides, `queue.py` acts)
+- **Going easy:** the first 100 downloads within an hour run at full speed. After that, downloads start about 18 seconds apart, which stays under the roughly 300 per hour that yt-dlp's wiki names for YouTube. Downloads from before a restart count. Settings > Downloading turns it off, because forced waiting annoys people.
+- **A hold,** when YouTube blocks or the internet is gone: everything stays in the queue instead of being paused or failing. After a block it tries again by itself after 30 minutes, then every 60, with one download first; the others follow once that one gets through. After six blocks in a row (over five hours) the rest is paused, as before. **Try now** skips the wait, and so does setting up a YouTube login.
+- **One video that alone wants a login** must not hold up the rest: a download that met a block goes to the back, and if it is refused again after others got through, it fails with its own message.
+- No second try after three seconds where it cannot help (a block, no sure match).
+
+**In the window:** the Queue says what it is waiting for and until about when, in blue, because waiting is not a problem. The heading has a rough time left. While the queue waits, the forest rests: dusk falls, the mushrooms and the mascot sleep, now and then one breathes out a "z", and everyone wakes with a hop when it carries on. Reduced motion keeps only the dusk and the closed eyes.
+
+**Permanent checks:** 53 checks in `tests/`, run with `uv run python -m unittest` (about 8 seconds, no internet, never on real data). Earlier checks were written for one round and thrown away.
+
+**Tested:** all 53 checks. A pretend playlist of 1,500 songs never passes 300 in any hour. In the window with a pretend YouTube: block, Try now, no internet, login wall, short breaks, time left, the Settings switch. For real: two videos read without warnings, up to 4K; four songs downloaded while the connection was cut for 12 seconds in the middle, all arrived and were tagged; Other match with a recording that does not exist kept the old song, and with a real one replaced it.
+
+**Not tested:** a real block by YouTube, and several hundred real downloads in a row. Trying that could get the owner's connection blocked.

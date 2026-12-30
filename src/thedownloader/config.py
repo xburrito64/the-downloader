@@ -29,6 +29,8 @@ class Settings:
     video_quality: str = "best"  # "best", "1080p" or "720p"
 
     max_parallel_downloads: int = 2
+    # After many downloads within an hour, leave a short break between songs, so YouTube does not block this PC
+    easy_on_youtube: bool = True
 
     # Leave empty to find the programs automatically
     ffmpeg_path: str = ""

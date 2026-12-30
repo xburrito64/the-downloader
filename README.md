@@ -8,6 +8,7 @@ A small Windows app that downloads music and videos from **YouTube** and songs f
 - **Spotify:** tracks, albums, and playlists you own or collaborate on. Spotify gives no audio, so each song is matched to the same recording on YouTube Music, then tagged with Spotify's title, artist, album and cover.
 - **Original quality by default.** Audio is kept as YouTube sends it (usually Opus), without converting it again. mp3 is one click away.
 - **A queue that survives a restart.** Pause, resume, cancel, try again, and a Library of everything you downloaded.
+- **It waits instead of failing.** When YouTube slows you down or the internet is gone, the queue keeps everything and carries on by itself.
 - **Playlists get their own folder,** for example `Spotify\Jammies\`.
 - **Pick another match** when a Spotify song was matched to the wrong recording.
 - **Light on your PC:** about 140 MB of memory when idle and about 210 MB while downloading. It uses no processor time while waiting.
@@ -85,6 +86,8 @@ uv run thedownloader download "https://www.youtube.com/watch?v=..."
 uv run thedownloader match "Artist" "Song title"
 uv run thedownloader check
 ```
+
+The checks that every change has to pass: `uv run python -m unittest`.
 
 ## Licence
 

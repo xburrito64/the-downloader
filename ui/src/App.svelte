@@ -2,6 +2,7 @@
   import { onMount } from "svelte";
   import { windowApi } from "./lib/api.js";
   import mascot from "./art/mascot.png";
+  import { clock } from "./lib/format.js";
   import { activeCount, app, failedCount, start } from "./lib/state.svelte.js";
   import Home from "./screens/Home.svelte";
   import Queue from "./screens/Queue.svelte";
@@ -20,6 +21,7 @@
   let maximized = $state(false);
   const waiting = $derived(activeCount());
   const failed = $derived(failedCount());
+  const asleep = $derived(Boolean(app.pace.hold));   // the queue is waiting, so the forest naps until it carries on
   const missing = $derived((app.status?.checks ?? []).filter((check) => !check.ok && check.required));
   const ytdlp = $derived((app.status?.checks ?? []).find((check) => check.name === "yt-dlp")?.detail.split("  ")[0] ?? "");
 
@@ -55,6 +57,12 @@
   function nextAct() {
     const walkers = floorEl?.querySelectorAll(".walker");
     const still = document.documentElement.classList.contains("resting") || app.settings?.reduce_motion;
+    if (asleep && !still) {
+      // One sleeper at a time breathes out a z: a mushroom, or the mascot up in the title bar.
+      const sleepers = document.querySelectorAll(".z");
+      replay(sleepers[Math.floor(Math.random() * sleepers.length)], "snore", 2100);
+      return;
+    }
     if (!walkers?.length || still) return;
     const walker = walkers[Math.floor(Math.random() * walkers.length)];
     const mush = walker.firstElementChild;
@@ -76,6 +84,15 @@
       replay(mush, "blinking", 170);
     }
   }
+  // Carrying on: everyone wakes up with a hop, one after the other.
+  let slept = false;
+  $effect(() => {
+    if (slept && !asleep && !app.settings?.reduce_motion) {
+      floorEl?.querySelectorAll(".mush").forEach((mush, i) => setTimeout(() => replay(mush, "hopping", 600), 150 + Math.min(i, 14) * 90));
+      if (mascotEl) replay(mascotEl, "hop", 640);
+    }
+    slept = asleep;
+  });
   $effect(() => {
     let timer = 0;
     const tick = () => {
@@ -129,12 +146,13 @@
 </script>
 
 <div class="window">
-  <div class="forest" aria-hidden="true"></div>
+  <div class="forest" aria-hidden="true"><div class="dusk" class:asleep></div></div>
   <header class="titlebar pywebview-drag-region" ondblclick={inWindow ? toggleMaximize : null} role="presentation">
     <!-- the mascot: a 16 by 16 pixel mushroom, drawn by design/make_mascots.py -->
-    <span class="puff">
+    <span class="puff" class:asleep>
       <img class="mascot" src={mascot} alt="" draggable="false" bind:this={mascotEl} onanimationend={() => mascotEl.classList.remove("hop")}>
       {#each spores as spore (spore.key)}<i class:pale={spore.pale} style:--dx="{spore.dx}px" style:--dy="{spore.dy}px"></i>{/each}
+      <b class="z">z</b>
     </span>
     <h2>THE Downloader</h2>
     {#if inWindow}
@@ -171,10 +189,11 @@
            The floor is a strip of its own at the bottom of every screen, where no content goes, so the
            mushrooms are always in plain view. They stand on the picture's dirt path, 60 to 75 screen
            pixels above the window's bottom edge, and wander along it. -->
-      <div class="floor" aria-hidden="true" bind:this={floorEl}>
+      <div class="floor" class:asleep aria-hidden="true" bind:this={floorEl}>
         {#each app.sprouts as sprout (sprout.id)}
           <div class="walker" style:left="{sprout.left}%" style:bottom="{60 + sprout.lift - footHeight}px" data-range={sprout.range}>
             <div class="mush"><img class="sprout" src={mascot} alt="" draggable="false"></div>
+            <b class="z">z</b>
           </div>
         {/each}
       </div>
@@ -198,6 +217,9 @@
     <span class="msg" aria-live="polite">
       {#if app.notice}
         <b class={app.notice.kind}>{app.notice.text}</b>
+      {:else if app.pace.hold}
+        <b>{{ offline: "No internet.", signin: "YouTube wants a login right now." }[app.pace.hold] ?? "YouTube needs a break."}</b>
+        {app.pace.hold === "offline" ? "The queue carries on once it is back." : `The queue carries on at about ${clock(app.pace.until)}.`}
       {:else if missing.length}
         <b class="problem">{missing.map((check) => check.name).join(" and ")} {missing.length === 1 ? "is" : "are"} missing.</b> Open Settings to see how to fix it.
       {:else if app.status}
@@ -228,6 +250,9 @@
     position: absolute; inset: 0; z-index: -1; pointer-events: none;
     background: url("./art/forest.png") repeat-x center bottom / 1920px 2160px; image-rendering: pixelated;
   }
+  /* While the queue has to wait, dusk falls over the forest. It fades in once and then stands still. */
+  .dusk { position: absolute; inset: 0; background: linear-gradient(to bottom, var(--dusk), var(--dusk-low)); opacity: 0; transition: opacity 2.4s ease-in-out; }
+  .dusk.asleep { opacity: 1; }
   .window::after { /* still scanlines: an overlay, never an animation */
     content: ""; position: absolute; inset: 0; pointer-events: none; z-index: 5;
     background: repeating-linear-gradient(to bottom, var(--scan) 0 1px, transparent 1px 4px);
@@ -276,13 +301,29 @@
     44% { transform: translateY(-9px) scale(.94, 1.08); }
     70% { transform: scale(1.08, .9); }
   }
-  .mush::after { /* closed eyes: cream lids with a dark lash line, over the two eye pixels */
+  .mush::after, .puff::after { /* closed eyes: cream lids with a dark lash line, over the two eye pixels */
     content: ""; position: absolute; inset: 0; opacity: 0;
     background:
       linear-gradient(var(--edge), var(--edge)) 10px 21px / 2px 1px no-repeat, linear-gradient(var(--edge), var(--edge)) 20px 21px / 2px 1px no-repeat,
       linear-gradient(var(--ink), var(--ink)) 10px 18px / 2px 4px no-repeat, linear-gradient(var(--ink), var(--ink)) 20px 18px / 2px 4px no-repeat;
   }
-  .mush:global(.blinking)::after { opacity: 1; }
+  .puff::after { inset: auto auto -2px 0; width: 32px; height: 32px; }   /* exactly over the mascot */
+  .mush:global(.blinking)::after, .asleep .mush::after, .puff.asleep::after { opacity: 1; }
+  /* Asleep is more than a blink: the lash lines are a whole art pixel thick, so the eyes read as closed from afar. */
+  .asleep .mush::after, .puff.asleep::after {
+    background:
+      linear-gradient(var(--edge), var(--edge)) 9px 20px / 4px 2px no-repeat, linear-gradient(var(--edge), var(--edge)) 19px 20px / 4px 2px no-repeat,
+      linear-gradient(var(--ink), var(--ink)) 10px 18px / 2px 4px no-repeat, linear-gradient(var(--ink), var(--ink)) 20px 18px / 2px 4px no-repeat;
+  }
+  .z { position: absolute; left: 25px; bottom: 18px; font: 400 20px/1 var(--font-display); color: var(--ink); opacity: 0; pointer-events: none; }
+  .z:global(.snore) { animation: snore 2.1s ease-out; }
+  .puff .z { left: 29px; bottom: 4px; }
+  @keyframes snore {
+    0% { transform: scale(.5); opacity: 0; }
+    20% { opacity: .95; }
+    60% { transform: translate(6px, -14px) scale(1); opacity: .8; }
+    100% { transform: translate(2px, -26px) scale(1.15); opacity: 0; }
+  }
   .sprout { display: block; width: 32px; height: 32px; transform-origin: 50% 100%; animation: sprout 560ms ease-out both; }
   /* Reduced motion: a walk that is under way just stops (the general rule only shortens animations). */
   :global(.calm) .mush { animation: none !important; }

@@ -25,6 +25,23 @@ export function tint(text) {
   return `linear-gradient(135deg, hsl(${hue} 55% 42%), hsl(${(hue + 50) % 360} 60% 28%))`;
 }
 
+/** A rough time to go, never more exact than the guess behind it: "about 25 min left". */
+export function timeLeft(seconds) {
+  if (!seconds) return "";
+  if (seconds < 60) return "less than a minute left";
+  const minutes = seconds / 60;
+  if (minutes < 10) return `about ${Math.round(minutes)} min left`;
+  if (minutes < 57.5) return `about ${Math.round(minutes / 5) * 5} min left`;
+  const tens = Math.round(minutes / 10);
+  const h = Math.floor(tens / 6);
+  return `about ${h} h${tens % 6 ? ` ${(tens % 6) * 10} min` : ""} left`;
+}
+
+/** A time on the clock to say "at about" to: the next full five minutes, the way this PC writes the time. */
+export function clock(seconds) {
+  return new Date(Math.ceil(seconds / 300) * 300_000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+}
+
 /** A day, written out the same way everywhere: "Nov 17, 2026". Takes seconds since 1970, as the engine sends them. */
 export function day(seconds) {
   if (!seconds) return "";

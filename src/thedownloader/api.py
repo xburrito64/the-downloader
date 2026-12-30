@@ -295,6 +295,8 @@ def create_app(state: AppState) -> Starlette:
         _apply_settings(state.settings, body)
         config.save(state.settings, state.settings_file)
         state.queue.set_parallel(state.settings.max_parallel_downloads)  # takes effect at once
+        if "youtube_login" in body or "youtube_cookies_file" in body:
+            state.queue.try_now()  # a login may be just what the queue is waiting for
         return asdict(state.settings)
 
     # ---- Spotify login ---------------------------------------------------
@@ -421,6 +423,13 @@ def create_app(state: AppState) -> Starlette:
 
     def get_queue(_request: Request, _body: dict):
         return [job.summary() for job in state.store.list(ACTIVE, limit=5000)]
+
+    def get_pace(_request: Request, _body: dict):
+        return state.queue.pace()
+
+    def try_now(_request: Request, _body: dict):
+        state.queue.try_now()
+        return state.queue.pace()
 
     def pause_all(_request: Request, _body: dict):
         state.queue.pause_all()
@@ -598,6 +607,8 @@ def create_app(state: AppState) -> Starlette:
         route("/api/resolve/{resolve_id:int}/items/{index:int}/candidates", "GET", candidates),
         route("/api/queue", "POST", add_to_queue, with_body=True),
         route("/api/queue", "GET", get_queue),
+        route("/api/queue/pace", "GET", get_pace),
+        route("/api/queue/try-now", "POST", try_now),
         route("/api/queue/pause-all", "POST", pause_all),
         route("/api/queue/resume-all", "POST", resume_all),
         route("/api/queue/cancel-all", "POST", cancel_all),

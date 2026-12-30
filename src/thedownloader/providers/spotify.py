@@ -13,7 +13,7 @@ from pathlib import Path
 
 from .. import spotify_auth, tagging
 from . import soundcloud
-from ..errors import VIDEO_BLOCKED
+from ..errors import NO_MATCH, VIDEO_BLOCKED, known
 from ..matching import MIN_SCORE, Candidate, Matcher
 from .base import DownloadOptions, Item, Progress, ProviderError, Resolved, Stopped
 from .youtube import YouTubeProvider
@@ -204,7 +204,7 @@ class SpotifyProvider:
         try:
             return self._matcher.candidates(item)
         except Exception as exc:  # ytmusicapi raises plain exceptions for network and parsing problems
-            raise ProviderError(f"Searching YouTube Music failed: {exc}") from exc
+            raise ProviderError(_search_problem(exc)) from exc
 
     def search_matches(self, item: Item, query: str) -> list[Candidate]:
         """Recordings for a search typed by hand, or the one recording of a pasted link."""
@@ -214,7 +214,7 @@ class SpotifyProvider:
         try:
             return self._matcher.search(item, query)
         except Exception as exc:
-            raise ProviderError(f"Searching YouTube Music failed: {exc}") from exc
+            raise ProviderError(_search_problem(exc)) from exc
 
     def download(
         self,
@@ -228,7 +228,7 @@ class SpotifyProvider:
         else:
             found = self.candidates(item)
             if not found or found[0].score < MIN_SCORE:
-                raise ProviderError("No sure match on YouTube Music. Use Other match to pick one or search for it yourself.")
+                raise ProviderError(NO_MATCH)
             # The best few that are trusted. If YouTube blocks one (age-restricted, removed,
             # not in this country), the same song is often there again as another recording.
             choices = [c.video_id for c in found if c.score >= MIN_SCORE][:_FALLBACKS]
@@ -256,6 +256,12 @@ class SpotifyProvider:
             # The audio is fine; a tagging problem should not throw the download away.
             raise ProviderError(f"Downloaded, but tagging failed: {exc}") from exc
         return path
+
+
+def _search_problem(exc: Exception) -> str:
+    # A dropped connection or YouTube's limit is said the same way as for a download, so the queue
+    # recognises it and waits.
+    return known(str(exc)) or f"Searching YouTube Music failed: {exc}"
 
 
 class _Forbidden(Exception):

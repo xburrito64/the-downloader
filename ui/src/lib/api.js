@@ -40,6 +40,8 @@ export const api = {
   resolve: (link) => call("POST", "/api/resolve", { link }),
   enqueue: (request) => call("POST", "/api/queue", request),
   queue: () => call("GET", "/api/queue"),
+  pace: () => call("GET", "/api/queue/pace"),
+  tryNow: () => call("POST", "/api/queue/try-now"),
   pauseAll: () => call("POST", "/api/queue/pause-all"),
   resumeAll: () => call("POST", "/api/queue/resume-all"),
   cancelAll: () => call("POST", "/api/queue/cancel-all"),
@@ -69,7 +71,7 @@ export function openEvents(handlers) {
     if (opened) handlers.reconnected?.();
     opened = true;
   };
-  for (const type of ["job", "progress", "spotify", "notice"]) {
+  for (const type of ["job", "progress", "spotify", "notice", "pace"]) {
     source.addEventListener(type, (event) => handlers[type]?.(JSON.parse(event.data)));
   }
   return source;

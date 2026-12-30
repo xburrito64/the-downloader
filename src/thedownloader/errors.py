@@ -10,6 +10,10 @@ AGE_RESTRICTED = ("This video is age-restricted. YouTube only gives it to a sign
                   "add your YouTube login in Settings, then try again.")
 # YouTube blocks this internet connection for a while, for every video, until it signs in.
 SIGN_IN = "YouTube wants a signed-in account for this right now. Wait a while and try again, or add your YouTube login in Settings."
+# YouTube's limit on how much one connection may ask for. It passes by itself, usually within an hour.
+SLOW_DOWN = "YouTube is slowing this PC down after many downloads. This passes by itself, usually within an hour."
+CONNECTION = "The connection dropped. Check your internet, then try again."
+NO_MATCH = "No sure match on YouTube Music. Use Other match to pick one or search for it yourself."
 # The YouTube login chosen in Settings could not be read (Chrome-based browsers lock it while they are open).
 LOGIN_UNREADABLE = ("The YouTube login from your browser could not be read: Chrome-based browsers such as Opera GX lock it "
                     "while they are open. Close the browser completely, or switch Settings > YouTube login to Firefox or Off.")
@@ -22,6 +26,10 @@ VIDEO_BLOCKED = {AGE_RESTRICTED, PRIVATE, MEMBERS_ONLY, WRONG_COUNTRY, REMOVED}
 
 # (pattern, message). The first pattern that matches wins, so specific ones come first.
 _KNOWN: list[tuple[re.Pattern, str]] = [(re.compile(pattern, re.IGNORECASE), message) for pattern, message in [
+    # YouTube words its limit like a removed video ("Video unavailable. This content isn't available, try
+    # again later"), so this comes before everything that looks for "unavailable".
+    (r"content isn.?t available,? (please )?try again later|rate.?limited|HTTP (Error )?429|too many requests",
+     SLOW_DOWN),
     (r"cookie database|failed to decrypt|cookies? (could not|cannot) be (read|loaded)|could not find .*cookies",
      LOGIN_UNREADABLE),
     (r"confirm you.?re not a bot|please sign in|protect our community",
@@ -34,12 +42,10 @@ _KNOWN: list[tuple[re.Pattern, str]] = [(re.compile(pattern, re.IGNORECASE), mes
      WRONG_COUNTRY),
     (r"premieres in|live event will begin|is not yet available|offline\.$",
      "This video has not started yet. Try again once it is out."),
-    (r"copyright (claim|grounds)|terminated|has been removed|video unavailable|no longer available|does not exist",
+    (r"copyright (claim|grounds)|terminated|has been removed|video (is )?unavailable|no longer available|does not exist",
      REMOVED),
     (r"requested format is not available",
      "YouTube does not offer this video in the chosen quality. Pick Best and try again."),
-    (r"HTTP Error 429|too many requests",
-     "YouTube is slowing this PC down for asking too often. Wait a few minutes, then try again."),
     (r"HTTP Error 403|forbidden",
      "YouTube refused the download. This usually passes; if it keeps happening, yt-dlp needs an update."),
     (r"no space left|Errno 28|not enough space|disk.*full", "The disk is full. Free some space, then try again."),
@@ -51,18 +57,24 @@ _KNOWN: list[tuple[re.Pattern, str]] = [(re.compile(pattern, re.IGNORECASE), mes
      "ffmpeg is missing. Open Settings to see how to install it."),
     (r"connection (aborted|reset|refused)|forcibly closed|timed out|timeout|getaddrinfo|name resolution|"
      r"network is unreachable|WinError 100\d\d|incompleteread|connection broken|remote end closed|ssl",
-     "The connection dropped. Check your internet, then try again."),
+     CONNECTION),
     (r"no match|could not find a match", "No matching song was found on YouTube Music."),
 ]]
 
 _MAX_LENGTH = 200
 
 
-def explain(raw: str) -> str:
+def known(raw: str) -> str:
+    """The plain sentence for a problem this file recognises, or ""."""
     text = " ".join(str(raw).split())
-    for pattern, message in _KNOWN:
-        if pattern.search(text):
-            return message
+    return next((message for pattern, message in _KNOWN if pattern.search(text)), "")
+
+
+def explain(raw: str) -> str:
+    message = known(raw)
+    if message:
+        return message
+    text = " ".join(str(raw).split())
     text = re.sub(r"^\[[\w:+ ]+\]\s*", "", text)  # "[download] " and similar labels
     text = re.sub(r"^Got error:\s*", "", text)
     if len(text) > _MAX_LENGTH:

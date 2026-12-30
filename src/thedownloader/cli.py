@@ -117,10 +117,12 @@ def _open_queue(settings: config.Settings, listener):
 def _run_queue(store, queue, labels: dict[int, str]) -> int:
     """Run the queue until it is empty, printing one line per finished item."""
     import threading
+    import time
 
     lock = threading.Lock()
     live: dict[int, str] = {}  # job id -> short progress text for the status line
     counts = {"done": 0, "failed": 0}
+    waiting_for = [""]  # what the queue is holding for, to say it once
 
     def status_line() -> None:
         text = "   ".join(live.values())[:110]
@@ -135,6 +137,16 @@ def _run_queue(store, queue, labels: dict[int, str]) -> int:
                 else:
                     live[event["id"]] = f"{name} {event['stage']}"
                 status_line()
+                return
+            if event["type"] == "pace":
+                if event["hold"] and event["hold"] != waiting_for[0]:
+                    until = time.strftime("%H:%M", time.localtime(event["until"])) if event["until"] else ""
+                    print(f"\r{'':<110}\r[waiting] " + (f"YouTube is blocking downloads. Trying again at {until}."
+                                                       if until else "No connection. Carrying on once it is back."))
+                waiting_for[0] = event["hold"]
+                return
+            if event["type"] != "job":
+                print(f"\r{'':<110}\r{_clean(event.get('text', ''))}")
                 return
             job = event["job"]
             label = labels.get(job["id"]) or _clean(job["title"])

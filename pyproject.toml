@@ -11,7 +11,7 @@ dependencies = [
     "requests>=2.34.2",
     "starlette>=1.10.0",
     "uvicorn>=0.54.0",
-    "yt-dlp[default]>=2026.10.26",
+    "yt-dlp[default]>=2026.12.12",
     "ytmusicapi>=1.12.3",
 ]
 

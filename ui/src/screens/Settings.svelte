@@ -161,6 +161,16 @@
           <span class="hint">More is not always faster: YouTube slows down a PC that asks for too much at once.</span>
         </span>
       </div>
+      <div class="field">
+        <span>After 100 downloads within an hour</span>
+        <span class="line wrap">
+          <span class="seg" role="group" aria-label="After 100 downloads within an hour">
+            <button aria-pressed={app.settings.easy_on_youtube} onclick={() => set("easy_on_youtube", true)}>Short breaks</button>
+            <button aria-pressed={!app.settings.easy_on_youtube} onclick={() => set("easy_on_youtube", false)}>Full speed</button>
+          </span>
+          <span class="hint">Short breaks start a song about every 18 seconds, so YouTube doesn't block you. Full speed risks that.</span>
+        </span>
+      </div>
     </section>
 
     <section>

@@ -15,6 +15,9 @@ export const app = $state({
   matchFor: null,      // the Spotify download whose "Pick another match" window is open
   update: null,        // what the last look at GitHub found: { behind, changes, can_update, reason, ... }
   updateChecking: false,
+  // What the queue is waiting for ("", "slow", "signin" or "offline") and until when, whether it takes short
+  // breaks between songs, and a guess of the seconds left for everything.
+  pace: { hold: "", until: 0, easy: false, seconds_left: 0 },
   loadError: "",
 });
 
@@ -65,14 +68,15 @@ function celebrate(job) {
 // later and must not bring the rows back; only a fresh start (Try again from the Library) does.
 const cleared = new Set();
 
-export function putJob(job) {
+/** kept: another recording was picked but didn't arrive, so the song is back as it was. Nothing to celebrate. */
+export function putJob(job, kept = false) {
   if (cleared.has(job.id)) {
     if (job.status !== "queued") return;
     cleared.delete(job.id);
   }
   const index = app.jobs.findIndex((existing) => existing.id === job.id);
   const before = index >= 0 ? app.jobs[index].status : "";
-  if (job.status === "done" && before !== "done") celebrate(job);   // before the row sees its new state
+  if (job.status === "done" && before !== "done" && !kept) celebrate(job);   // before the row sees its new state
   if (index >= 0) app.jobs[index] = job;
   else app.jobs.push(job);
   // A paused or waiting download keeps its bar but not its old speed.
@@ -140,17 +144,19 @@ function applyMotion() {
 }
 
 async function reloadQueue() {
-  const fresh = await api.queue();
+  const [fresh, pace] = await Promise.all([api.queue(), api.pace()]);
+  app.pace = pace;
   const finished = app.jobs.filter((job) => !ACTIVE.includes(job.status) && !fresh.some((f) => f.id === job.id));
   app.jobs = [...finished, ...fresh];
 }
 
 export async function start() {
   try {
-    const [status, settings, jobs] = await Promise.all([api.status(), api.settings(), api.queue()]);
+    const [status, settings, jobs, pace] = await Promise.all([api.status(), api.settings(), api.queue(), api.pace()]);
     app.status = status;
     app.settings = settings;
     app.jobs = jobs;
+    app.pace = pace;
     applyMotion();
     if (status.library_note) notify(status.library_note, "problem");
   } catch (error) {
@@ -158,7 +164,8 @@ export async function start() {
     return;
   }
   openEvents({
-    job: (event) => putJob(event.job),
+    job: (event) => putJob(event.job, event.kept),
+    pace: (event) => (app.pace = event),
     progress: (event) => (progress[event.id] = event),
     notice: (event) => notify(event.text, event.kind || "info"),   // something the engine wants said, such as a paused queue
     spotify: (event) => {
