@@ -1649,4 +1649,6 @@ Third stage of the improvement plan. The download folder turned out to be only a
 
 **Not tested:** a real Spotify playlist with podcast episodes in it (the request now asks for them by name), and a phone going out of reach in the middle of a look.
 
+**Confirmed by the owner:** a date in brackets, as in "Jammies [Nov 2026]", says when the folder was last updated. New songs of Jammies go into that same folder.
+
 **Open:** when **Other match** replaces a song, copies of it in other playlists' folders stay as they were.
