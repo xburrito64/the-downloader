@@ -1,5 +1,6 @@
 /* The windows that show which folders go where: Put away and To the phone. */
-.folders.backdrop { position: fixed; inset: 0; z-index: 8; background: rgba(2, 15, 8, .7); display: grid; place-items: center; padding: 24px 24px 100px; }
+.folders.backdrop { position: fixed; inset: 0; z-index: 8; background: rgba(2, 15, 8, .7); display: grid; grid-template-rows: minmax(0, 1fr); place-items: center; padding: 24px 24px 100px; }
+@media (max-height: 700px) { .folders.backdrop:not(.done) { padding-bottom: 32px; } }
 /* When it is done, the forest floor stays in the light: that is where the songs are carried off. */
 .folders.backdrop.done { background: linear-gradient(to bottom, rgba(2, 15, 8, .7) calc(100% - 190px), transparent calc(100% - 120px)); }
 .folders .panel {
@@ -8,10 +9,11 @@
 }
 .folders .top, .folders .end { display: flex; gap: 14px; align-items: flex-start; justify-content: space-between; }
 .folders .end { align-items: center; }
+.folders .panel > :not(ul) { flex: none; }   /* only the list gives way in a small window, and scrolls */
 .folders h2 { font: 400 34px/1 var(--font-display); }
 .folders .for { color: var(--ink-soft); margin-top: 4px; }
 .folders .for b { color: var(--ink); }
-.folders ul { list-style: none; margin: 0; padding: 2px 6px 6px 2px; display: grid; gap: 10px; overflow-y: auto; min-height: 0; }
+.folders ul { list-style: none; margin: 0; padding: 2px 6px 6px 2px; display: grid; gap: 10px; overflow-y: auto; min-height: 60px; }
 .folders .shelf {
   width: 100%; border: 0; text-align: left; cursor: pointer; display: grid; grid-template-columns: 22px minmax(0, 1fr) 40px minmax(0, 1fr); gap: 14px; align-items: center;
   background: var(--raised); color: var(--ink); border-radius: var(--r-m); padding: 9px 16px 10px 14px; box-shadow: 0 4px 0 var(--edge); transition: transform var(--quick), opacity var(--quick);
@@ -22,6 +24,7 @@
 .folders .what b { font: 800 15px/1.3 var(--font-body); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .folders .what small { font-size: 13px; color: var(--ink-soft); }
 .folders .what .new { color: var(--good); font-weight: 700; }
+.folders .what small b { font: inherit; }
 .folders .tick { width: 20px; height: 20px; border-radius: 5px; background: var(--accent); display: grid; place-items: center; }
 .folders .tick::after { content: ""; width: 10px; height: 5px; border-left: 3px solid var(--accent-ink); border-bottom: 3px solid var(--accent-ink); transform: rotate(-45deg) translateY(-1px); }
 .folders .off .tick { background: var(--panel); }
@@ -35,4 +38,17 @@
 
 .folders .end .for { margin-right: auto; }
 .folders .end .name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+/* Everything has arrived: one clear sign, and one button. */
+.folders .all { display: grid; justify-items: center; gap: 6px; text-align: center; padding: 10px 0 8px; }
+.folders .all h2 { font-size: 46px; margin-top: 10px; }
+.folders .all .for { font-size: 17px; }
+.folders .all small { color: var(--ink-soft); font-size: 14px; }
+.folders .all small b { color: var(--ink); }
+.folders .all .big { margin-top: 16px; min-width: 200px; }
+.folders .all .again { border: 0; background: none; cursor: pointer; color: var(--ink-soft); font-weight: 700; font-size: 14px; padding: 8px 12px; margin-top: 6px; border-radius: var(--r-s); }
+.folders .all .again:hover { color: var(--ink); text-decoration: underline; }
+.folders .stamp { width: 84px; height: 84px; animation: stamp 460ms cubic-bezier(.3, 1.5, .5, 1) both; }
+@keyframes stamp { from { transform: scale(2) rotate(-14deg); opacity: 0; } 60% { opacity: 1; } }
+.calm .folders .stamp { animation: none; }
+
 .folders .go { background: var(--accent); color: var(--accent-ink); }

@@ -39,13 +39,21 @@ def with_this_month(name: str, now: time.struct_time | None = None) -> str:
     if not found:
         return name
     now = now or time.localtime()
-    before, month, space, year, after = found.groups()
-    number = next(i for i, full in enumerate(_MONTHS, 1) if full[:3].lower() == month[:3].lower())
-    if (int(year), number) >= (now.tm_year, now.tm_mon):
+    before, month, space, _year, after = found.groups()
+    if month_of(name) >= (now.tm_year, now.tm_mon):
         return name
     full = _MONTHS[now.tm_mon - 1]
     # "May" is short and long at once; then the short form is as good as any.
     return f"{before}{full if len(month) > 3 else full[:3]}{space}{now.tm_year}{after}"
+
+
+def month_of(name: str) -> tuple[int, int] | None:
+    """(2026, 11) for "Calm [Nov 2026]". None for a folder without a month."""
+    found = _DATED.match(name)
+    if not found:
+        return None
+    number = next(i for i, full in enumerate(_MONTHS, 1) if full[:3].lower() == found.group(2)[:3].lower())
+    return int(found.group(4)), number
 
 
 def without_month(name: str) -> str:

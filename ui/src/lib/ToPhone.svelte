@@ -16,12 +16,12 @@
     if (!answer) return close();
     found = answer;
     // What the phone already has is kept up to date. A folder it does not have is most likely not wanted there.
-    pick = Object.fromEntries(answer.shelves.map((shelf) => [shelf.title, !shelf.new && shelf.count > 0]));
+    pick = Object.fromEntries(answer.shelves.map((shelf) => [shelf.title, !shelf.new && Boolean(shelf.count || shelf.becomes)]));
   }
   $effect(() => { untrack(() => look()); });
 
-  const open = $derived((found?.shelves ?? []).filter((shelf) => shelf.count));
-  const whole = $derived((found?.shelves ?? []).filter((shelf) => !shelf.count && !shelf.late).length);
+  const open = $derived((found?.shelves ?? []).filter((shelf) => shelf.count || shelf.becomes));
+  const whole = $derived((found?.shelves ?? []).filter((shelf) => !shelf.count && !shelf.late && !shelf.becomes).length);
   const late = $derived(sending ? 0 : found?.late ?? 0);
   const chosen = $derived(open.filter((shelf) => pick[shelf.title]));
   const count = $derived(chosen.reduce((sum, shelf) => sum + shelf.count, 0));
@@ -29,6 +29,10 @@
   const now = $derived(app.sending);
   const sending = $derived(now.state === "sending");
   const rest = $derived(now.total - now.sent - now.late - now.stayed.length);
+  const all = $derived(seen && now.state === "done" && !now.problem && !now.late && rest === 0 && !now.stayed.length && (now.sent > 0 || now.renamed.length > 0));
+
+  let closer = $state();
+  $effect(() => closer?.focus());   // so Enter closes it too
 
   function close() {
     app.phoneOpen = false;
@@ -57,6 +61,21 @@
 
 <div class="backdrop folders" class:done={seen} role="presentation" onclick={(event) => event.target === event.currentTarget && close()}>
   <div class="panel" role="dialog" aria-modal="true" aria-labelledby="phone-title">
+    {#if all}
+    <div class="all" role="status">
+      <svg class="stamp" viewBox="0 0 21 21" shape-rendering="crispEdges" aria-hidden="true">
+        <path fill="var(--edge)" d="M6 1h9v1h2v1h1v1h1v2h1v10h-1v2h-1v1h-1v1h-2v1H6v-1H4v-1H3v-1H2v-2H1V6h1V4h1V3h1V2h2z"/>
+        <path fill="var(--good)" d="M6 1h9v1h2v1h1v1h1v2h1v8h-1v2h-1v1h-1v1h-2v1H6v-1H4v-1H3v-1H2v-2H1V6h1V4h1V3h1V2h2z"/>
+        <path fill="var(--edge)" d="M14 6h2v1h1v2h-1v1h-1v1h-1v1h-1v1h-1v1h-1v1H9v-1H8v-1H7v-1H6v-1H5V9h1V8h2v1h1v1h1v1h1v-1h1V9h1V8h1z"/>
+      </svg>
+      <h2 id="phone-title">All done!</h2>
+      <p class="for">{#if now.sent}{now.sent === 1 ? "The song is" : `All ${now.sent} songs are`} on <b>{now.phone}</b> now.{:else}<b>{now.phone}</b> is up to date.{/if}</p>
+      {#each now.renamed as folder (folder.is)}<small>{folder.was} is now called <b>{folder.is}</b></small>{/each}
+      {#each now.kept as name (name)}<small>The phone kept the old name <b>{name}</b>. You can change it on the phone.</small>{/each}
+      <button class="big" bind:this={closer} onclick={close}>Close</button>
+      <button class="again" onclick={more}>Send another folder</button>
+    </div>
+    {:else}
     <div class="top">
       <div>
         <h2 id="phone-title">{!seen ? "To the phone" : sending ? "Sending" : now.problem ? "The phone went quiet" : now.sent && !rest ? "On your phone" : now.sent ? "Stopped" : "Nothing was sent"}</h2>
@@ -69,7 +88,7 @@
     </div>
 
     {#if seen}
-      <div class="bar" role="progressbar" aria-valuenow={now.sent} aria-valuemin="0" aria-valuemax={now.total} aria-label="Songs that have arrived"><i style:width="{now.total ? (now.sent / now.total) * 100 : 0}%"></i></div>
+      {#if now.total}<div class="bar" role="progressbar" aria-valuenow={now.sent} aria-valuemin="0" aria-valuemax={now.total} aria-label="Songs that have arrived"><i style:width="{now.total ? (now.sent / now.total) * 100 : 0}%"></i></div>{/if}
       {#if !sending && now.late}
         {@render waiting(now.late)}
       {/if}
@@ -82,6 +101,8 @@
           {#each now.stayed as song, i (i)}<li><b>{song.title}</b> {song.why}</li>{/each}
         </ul>
       {/if}
+      {#each now.renamed as folder (folder.is)}<p class="for">{folder.was} is now called <b>{folder.is}</b>.</p>{/each}
+      {#each now.kept as name (name)}<p class="for">The phone kept the old name <b>{name}</b>. You can change it on the phone.</p>{/each}
       <div class="end">
         <span class="for name">{sending ? now.title || "Waiting for the last ones to arrive" : ""}</span>
         {#if sending}<button class="key" onclick={() => attempt(api.phoneStop)}>Stop</button>
@@ -104,9 +125,9 @@
           <li>
             <button class="shelf" class:off={!pick[shelf.title]} aria-pressed={Boolean(pick[shelf.title])} onclick={() => (pick[shelf.title] = !pick[shelf.title])}>
               <i class="tick"></i>
-              <span class="what"><b>{shelf.title}</b><small>{plural(shelf.count, "song")}{shelf.new ? "" : " to send"}</small></span>
+              <span class="what"><b>{shelf.title}</b><small>{shelf.count ? plural(shelf.count, "song") + (shelf.new ? "" : " to send") : "No new songs"}</small></span>
               <svg class="arrow" viewBox="0 0 32 20" aria-label="goes to"><path d="M0 8h20V2h4v4h4v2h4v4h-4v2h-4v4h-4v-6H0z"/></svg>
-              <span class="what"><b>{shelf.to}</b><small class:new={shelf.new}>{shelf.new ? "New folder" : `${shelf.there} already there`}</small></span>
+              <span class="what"><b>{shelf.to}</b><small class:new={shelf.new}>{shelf.new ? "New folder" : `${shelf.there} already there`}{#if shelf.becomes}, <b class="new">becomes {shelf.becomes.slice(shelf.becomes.lastIndexOf("["))}</b>{/if}</small></span>
             </button>
           </li>
         {/each}
@@ -114,9 +135,10 @@
       {#if late}{@render waiting(late)}{/if}
       {#if whole}<p class="for">{plural(whole, "folder")} {whole === 1 ? "is" : "are"} complete on the phone.</p>{/if}
       <div class="end">
-        <span class="for">{cloud ? `${cloud} of them ${cloud === 1 ? "comes" : "come"} out of the cloud first, so this takes longer. ` : ""}The app can't delete anything on the phone, so look before you send.</span>
-        <button class="big" onclick={go} disabled={!count || busy}>{busy ? "Starting" : `Send ${count || ""}`}</button>
+        <span class="for">{cloud ? `${cloud} of them ${cloud === 1 ? "comes" : "come"} out of the cloud first, so this takes longer. ` : ""}{count ? "The app can't delete anything on the phone, so look before you send." : "Only the month in the name changes. The songs stay as they are."}</span>
+        <button class="big" onclick={go} disabled={!chosen.length || busy}>{busy ? "Starting" : count || !chosen.length ? `Send ${count || ""}` : "Update"}</button>
       </div>
+    {/if}
     {/if}
   </div>
 </div>

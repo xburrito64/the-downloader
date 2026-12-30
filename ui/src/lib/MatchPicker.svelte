@@ -103,7 +103,7 @@
 </div>
 
 <style>
-  .backdrop { position: fixed; inset: 0; z-index: 8; background: rgba(2, 15, 8, .7); display: grid; place-items: center; padding: 24px; }
+  .backdrop { position: fixed; inset: 0; z-index: 8; background: rgba(2, 15, 8, .7); display: grid; grid-template-rows: minmax(0, 1fr); place-items: center; padding: 24px; }
   .panel {
     width: min(760px, 100%); max-height: 100%; display: flex; flex-direction: column; gap: 14px; padding: 20px 22px;
     background: var(--base); border-radius: var(--r-l); box-shadow: 0 0 0 3px var(--raised), 0 8px 0 var(--edge);

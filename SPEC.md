@@ -1678,8 +1678,8 @@ A button in the Library, and after **Put away**, that sends the songs the phone 
 **What follows from that** (`tophone.py`)
 - What was sent cannot be taken back, so the window shows first what goes where, and says so.
 - Folders the phone already has are ticked. Folders it does not have are not, because they are most likely not wanted there.
-- Only missing songs are sent, by file name or ISRC. Nothing on the phone is replaced, renamed or deleted.
-- A folder with another month in its name is the same folder ("Jammies [Dec 2026]" goes into "Jammies [Nov 2026]"). It keeps its name on the phone.
+- Only missing songs are sent, by file name or ISRC. No song on the phone is replaced, renamed or deleted.
+- A folder with another month in its name is the same folder ("Jammies [Dec 2026]" goes into "Jammies [Nov 2026]"). Its name on the phone gets the new month, see below.
 - A song is read completely before its file is made on the phone, so no half song is left there. Songs that are only in the cloud are fetched first.
 - At most three songs are on the way at once. When none arrives for a minute, the rest is not sent, and the app says how many are still on the way. "Arrived" is only said of what Windows marked.
 
@@ -1687,4 +1687,13 @@ A button in the Library, and after **Put away**, that sends the songs the phone 
 
 **Tested:** 129 checks with a pretend phone, also one that goes quiet half way. With a real phone, only by looking: the 8 folders it has are found complete, the 8 others are offered as new, in 0.6 seconds.
 
-**Not tested:** sending from the app to a real phone, making a new folder there, and whether Windows really hands over later what was on the way when the phone went quiet.
+**First real use:** the owner sent 34 songs to the real phone from the app. All arrived, and a look afterwards found the folder complete (343 of 343).
+
+**What that first use changed**
+- **The window did not fit when it was small.** With many folders the box grew past the window: Send was out of reach and nothing scrolled. Now only the list gives way and scrolls. **Put away** and **Other match** had the same mistake and got the same fix.
+- **A clear end.** When everything has arrived: a big check, "All done!", and one large Close button (Enter works too). A phone that went quiet, a stop, or songs that stayed never get the check.
+- **The month on the phone is updated too.** The folder there takes over the month it has in the music folder, once its new songs have arrived. A folder where only the month is old is listed as well, so it can be caught up on. Not changed: a folder without a month on the phone, a newer month there, and a folder that songs are still on their way into. If the phone refuses, the app says so and does not try again until it is restarted.
+
+**Tested:** 132 checks. All windows looked at in the smallest size (900 x 620), with a pretend phone.
+
+**Not tested:** changing a folder's name on a real phone (Windows refuses programs that delete there; whether it lets them rename is not known yet), making a new folder there, and whether Windows really hands over later what was on the way when the phone went quiet.

@@ -77,9 +77,54 @@ class Sending(PhoneCase):
         self.save(self.phone / "Jammies V2 [Nov 2026]", 2)
         sender = self.sender()
         self.assertEqual(self.missing(sender), [("Jammies [Jan 2027]", "Jammies [Nov 2026]", False, 1, 1)])
-        self.send(sender, "Jammies [Jan 2027]")
-        self.assertEqual(self.names(self.phone), ["Jammies V2 [Nov 2026]", "Jammies [Nov 2026]"])
-        self.assertEqual(len(self.names(self.phone / "Jammies [Nov 2026]")), 2)
+        now = self.send(sender, "Jammies [Jan 2027]")
+        self.assertEqual((now["renamed"], now["kept"]), ([{"was": "Jammies [Nov 2026]", "is": "Jammies [Jan 2027]"}], []))
+        self.assertEqual(self.names(self.phone), ["Jammies V2 [Nov 2026]", "Jammies [Jan 2027]"])
+        self.assertEqual(len(self.names(self.phone / "Jammies [Jan 2027]")), 2)
+        for number in (1, 2):  # and the Library knows where they are now, without asking the phone
+            self.assertTrue(os.path.isfile(sender._collection.on_phone(track(number)).path))
+        self.assertEqual(self.missing(sender), [("Jammies [Jan 2027]", "Jammies [Jan 2027]", False, 0, 2)])
+
+    def becomes(self, sender: ToPhone) -> dict:
+        return {shelf["title"]: shelf["becomes"] for shelf in sender.missing(self.phone)}
+
+    def test_a_month_that_is_all_that_is_old(self):
+        self.save(self.music / "Jammies [Dec 2026]", 1)
+        self.save(self.phone / "Jammies [Nov 2026]", 1, 5)
+        self.save(self.music / "Calm [Dec 2026]", 2)      # no month on the phone: that is how it is wanted there
+        self.save(self.phone / "Calm", 2)
+        self.save(self.music / "Comfi [Nov 2026]", 3)     # a newer month on the phone: updated by hand
+        self.save(self.phone / "Comfi [Dec 2026]", 3)
+        sender = self.sender()
+        self.assertEqual(self.becomes(sender), {"Jammies [Dec 2026]": "Jammies [Dec 2026]", "Calm [Dec 2026]": "", "Comfi [Nov 2026]": ""})
+        now = self.send(sender, "Jammies [Dec 2026]", "Calm [Dec 2026]", "Comfi [Nov 2026]")
+        self.assertEqual((now["state"], now["total"], len(now["renamed"])), ("done", 0, 1))
+        self.assertEqual(self.names(self.phone), ["Calm", "Comfi [Dec 2026]", "Jammies [Dec 2026]"])
+        self.assertEqual(len(self.names(self.phone / "Jammies [Dec 2026]")), 2)   # also a song this PC does not have
+
+    def test_a_month_only_changes_when_everything_arrived(self):
+        self.save(self.music / "Jammies [Dec 2026]", 1, 2)
+        self.save(self.phone / "Jammies [Nov 2026]", 1)
+        sender = self.sender()
+        with mock.patch.object(Path, "read_bytes", side_effect=OSError("the cloud does not answer")):
+            self.assertEqual(self.send(sender, "Jammies [Dec 2026]")["renamed"], [])   # nothing new went in
+        first = self.phone / "Jammies [Nov 2026]" / "Someone - Song 1.opus"
+        sender.arrived = lambda path: path == first
+        now = self.send(sender, "Jammies [Dec 2026]")
+        self.assertEqual((now["problem"], now["late"], now["renamed"], now["kept"]), ("away", 1, [], []))
+        self.assertEqual(self.becomes(sender), {"Jammies [Dec 2026]": ""})   # not while a song is on its way into it
+        sender.arrived = lambda path: path.is_file()
+        self.assertEqual(self.becomes(sender), {"Jammies [Dec 2026]": "Jammies [Dec 2026]"})
+
+    def test_a_phone_that_keeps_its_names(self):
+        self.save(self.music / "Jammies [Dec 2026]", 1, 2)
+        self.save(self.phone / "Jammies [Nov 2026]", 1)
+        sender = self.sender()
+        with mock.patch.object(tophone.os, "rename", side_effect=PermissionError(13, "access to the cloud file is denied")):
+            now = self.send(sender, "Jammies [Dec 2026]")
+        self.assertEqual((now["sent"], now["problem"], now["renamed"], now["kept"]), (1, "", [], ["Jammies [Nov 2026]"]))
+        self.assertEqual(self.becomes(sender), {"Jammies [Dec 2026]": ""})   # it is not tried again and again
+        self.assertEqual(self.missing(sender), [("Jammies [Dec 2026]", "Jammies [Nov 2026]", False, 0, 2)])
 
     def test_nothing_on_the_phone_is_replaced(self):
         self.save(self.music / "Jammies", 1, 2)
@@ -170,7 +215,7 @@ class Asking(Together):
         shutil.move(self.downloads / "Jammies", self.music / "Jammies [Nov 2026]")
         found = self.call("GET", "/api/to-phone")[1]
         self.assertEqual((found["phones"], found["phone"], found["count"]), ([NAME], NAME, 2))
-        self.assertEqual(found["shelves"], [{"title": "Jammies [Nov 2026]", "to": "Jammies", "new": False, "count": 2, "there": 0, "cloud": 0, "late": 0}])
+        self.assertEqual(found["shelves"], [{"title": "Jammies [Nov 2026]", "to": "Jammies", "new": False, "count": 2, "there": 0, "cloud": 0, "late": 0, "becomes": ""}])
         self.assertEqual(self.call("POST", "/api/to-phone", {"phone": NAME, "folders": "Jammies"})[0], 422)
         self.assertEqual(self.call("POST", "/api/to-phone", {"phone": "another", "folders": []})[0], 422)
         self.assertEqual(self.call("POST", "/api/to-phone", {"phone": NAME, "folders": ["Jammies [Nov 2026]"]})[1]["total"], 2)

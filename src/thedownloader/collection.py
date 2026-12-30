@@ -339,13 +339,14 @@ class Collection:
             self._store.change_files([], [_row(copy)])
             self._sort()
 
-    def moved(self, moves: list[tuple[str, str]]) -> None:
+    def moved(self, moves: list[tuple[str, str]], place: str = "") -> None:
+        """Files have another path now. place: where they are, when it is not a folder on this PC."""
         with self._lock:
             news = []
             for old, new in moves:
                 song = self._songs.pop(os.path.normcase(old), None)
                 if song is not None:
-                    song = replace(song, path=new, place=self._place_of(Path(new)))
+                    song = replace(song, path=new, place=place or self._place_of(Path(new)))
                     self._songs[os.path.normcase(new)] = song
                     news.append(song)
             self._store.change_files([old for old, _new in moves], [_row(song) for song in news])

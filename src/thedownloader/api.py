@@ -572,7 +572,7 @@ def create_app(state: AppState) -> Starlette:
         name = wanted if wanted in phones else next(iter(phones), "")
         shelves = state.to_phone.missing(phones[name]) if name else []
         return {"phones": list(phones), "phone": name, "now": state.to_phone.now,
-                "shelves": [{key: shelf[key] for key in ("title", "to", "new", "count", "there", "cloud", "late")} for shelf in shelves],
+                "shelves": [{key: shelf[key] for key in ("title", "to", "new", "count", "there", "cloud", "late", "becomes")} for shelf in shelves],
                 # Folders the phone does not have are most likely not wanted there, so they do not count as waiting.
                 "count": sum(shelf["count"] for shelf in shelves if not shelf["new"]),
                 "late": sum(shelf["late"] for shelf in shelves)}

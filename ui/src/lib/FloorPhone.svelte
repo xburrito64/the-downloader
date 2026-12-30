@@ -5,7 +5,7 @@
 
   let { floor, bottom } = $props();
   const now = $derived(app.sending);
-  const filled = $derived(now.total ? Math.round((now.sent / now.total) * 13) : 0);
+  const filled = $derived(now.total ? Math.round((now.sent / now.total) * 13) : now.renamed.length ? 13 : 0);
   const colours = ["var(--accent)", "var(--sky)", "var(--good)", "var(--handle)"];
 
   let here = $state(false);
@@ -50,7 +50,7 @@
 </script>
 
 {#if here}
-  <div class="phone" bind:this={phone} style:bottom="{bottom}px" class:asleep={now.state === "done" && now.problem} class:happy={now.state === "done" && !now.problem && now.sent}>
+  <div class="phone" bind:this={phone} style:bottom="{bottom}px" class:asleep={now.state === "done" && now.problem} class:happy={now.state === "done" && !now.problem && (now.sent || now.renamed.length)}>
     <svg viewBox="0 0 14 23" width="28" height="46" shape-rendering="crispEdges">
       <path fill="var(--edge)" d="M1 0h12v1h1v21h-1v1H1v-1H0V1h1z"/>
       <path fill="var(--ink-soft)" d="M2 1h10v1h1v19h-1v1H2v-1H1V2h1z"/>

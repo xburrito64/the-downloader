@@ -4,12 +4,15 @@ Windows shows the phone as a folder (%USERPROFILE%\\CrossDevice\\<phone>\\storag
 taken over by Windows at once and handed to the phone a moment later. So a file that was written has not
 arrived yet; Windows marks it once it has.
 
-Nothing on the phone is ever changed, replaced or deleted. Deleting is not even possible: Windows lets only the
+No song on the phone is ever changed, replaced or deleted. Deleting is not even possible: Windows lets only the
 Explorer do it, and warns the owner when a program tries. So what was sent cannot be taken back by the app:
 
 - What would be sent is shown before, and only that is sent.
 - A song is read completely before its file is made on the phone, so no half song is left there.
 - Only a few songs are on the way at once. When the phone stops answering, the rest is not sent.
+
+One thing on the phone does change: the month in a folder's name, which says when it was last updated. It
+becomes the one the folder has in the music folder, after its songs have arrived.
 """
 
 import ctypes
@@ -20,8 +23,8 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
-from .collection import Collection, Song, _key, _list
-from .putaway import NoMusicFolder, without_month
+from .collection import Collection, Song, _is_in, _key, _list
+from .putaway import NoMusicFolder, month_of, without_month
 
 AT_ONCE = 3  # songs that are handed over but have not arrived yet
 PATIENCE = 60.0  # seconds without any song arriving before the phone counts as away
@@ -43,8 +46,11 @@ class ToPhone:
         self._lock = threading.Lock()
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
+        self._refused: set[str] = set()  # folders whose name the phone did not let the app change: not tried again
         # state: "" (nothing was sent yet), "sending" or "done". late: handed over, but not arrived.
-        self.now = {"state": "", "phone": "", "sent": 0, "total": 0, "title": "", "late": 0, "problem": "", "stayed": []}
+        # renamed: folders that got a new month, {"was", "is"}. kept: those that should have, but could not.
+        self.now = {"state": "", "phone": "", "sent": 0, "total": 0, "title": "", "late": 0, "problem": "", "stayed": [],
+                    "renamed": [], "kept": []}
 
     # ---- looking -------------------------------------------------------------
 
@@ -54,11 +60,12 @@ class ToPhone:
 
     def missing(self, phone: Path) -> list[dict]:
         """The playlist folders of the music folder, and what of each is not on the phone:
-        {"title", "to", "new", "files", "count", "there", "cloud", "late"}.
+        {"title", "to", "new", "files", "count", "there", "cloud", "late", "becomes"}.
 
         new: the phone has no folder for it yet. cloud: how many have to come out of the cloud first.
         late: how many were handed over but have not arrived; Windows still has them.
-        A folder is the same one when only the month in its name differs. It keeps its name on the phone."""
+        becomes: the name the folder gets on the phone, "" when it keeps the one it has.
+        A folder is the same one when only the month in its name differs."""
         music = self._collection.music
         if music is None or not music.is_dir():
             return []
@@ -91,9 +98,12 @@ class ToPhone:
                 if name not in names and not (song.isrc and song.isrc in isrcs):
                     names.add(name)
                     files.append((song, phone / to / os.path.relpath(song.path, music / title)))
+            late = sum(not self.arrived(Path(song.path)) for song in on_phone.get(to, []))
+            here, that = month_of(title), month_of(to)
+            older = bool(here and that and that < here) and not late and str(phone / to) not in self._refused
             result.append({"title": title, "to": to, "new": not same, "files": files, "count": len(files),
                            "there": len(songs) - len(files), "cloud": sum(song.cloud for song, _new in files),
-                           "late": sum(not self.arrived(Path(song.path)) for song in on_phone.get(to, []))})
+                           "late": late, "becomes": title if older else ""})
         return sorted(result, key=lambda shelf: (shelf["new"], shelf["title"].casefold()))
 
     # ---- sending -------------------------------------------------------------
@@ -112,10 +122,13 @@ class ToPhone:
             folder = self.phones().get(phone)
             if folder is None:
                 raise NoPhone()
-            files = [pair for shelf in self.missing(folder) if shelf["title"] in chosen for pair in shelf["files"]]
+            shelves = [shelf for shelf in self.missing(folder) if shelf["title"] in chosen]
+            files = [pair for shelf in shelves for pair in shelf["files"]]
+            names = [(folder / shelf["to"], folder / shelf["becomes"], bool(shelf["files"])) for shelf in shelves if shelf["becomes"]]
             self._stop.clear()
-            self._say(state="sending", phone=phone, sent=0, total=len(files), title="", late=0, problem="", stayed=[])
-            self._thread = threading.Thread(target=self._send, args=(files,), name="to-phone", daemon=True)
+            self._say(state="sending", phone=phone, sent=0, total=len(files), title="", late=0, problem="", stayed=[],
+                      renamed=[], kept=[])
+            self._thread = threading.Thread(target=self._send, args=(files, names), name="to-phone", daemon=True)
             self._thread.start()
 
     def stop(self) -> None:
@@ -130,8 +143,9 @@ class ToPhone:
         self.now = {**self.now, **news}
         self._tell({"type": "phone", **self.now})
 
-    def _send(self, files: list[tuple[Song, Path]]) -> None:
+    def _send(self, files: list[tuple[Song, Path]], names: list[tuple[Path, Path, bool]]) -> None:
         on_the_way: list[tuple[Song, Path]] = []
+        handed: list[Path] = []
         problem = ""
         try:
             for song, new in files:
@@ -149,11 +163,28 @@ class ToPhone:
                     self._say(stayed=[*self.now["stayed"], {"title": Path(song.path).stem, "why": why}])
                 else:
                     on_the_way.append((song, new))
+                    handed.append(new)
             if not self._wait(on_the_way, 0) and not self._stop.is_set():
                 problem = "away"
+            if not on_the_way and not problem and not self._stop.is_set():
+                for was, now, waited in names:
+                    if not waited or any(_is_in(path, was) for path in handed):  # nothing new in it, no new month
+                        self._rename(was, now)
         finally:
             self._say(state="done", title="", late=len(on_the_way), problem=problem)
             self._tell({"type": "library"})
+
+    def _rename(self, was: Path, now: Path) -> None:
+        """Give a folder on the phone the month it has in the music folder. Its songs stay as they are."""
+        try:
+            os.rename(was, now)  # never onto another folder
+        except OSError:
+            self._refused.add(str(was))
+            self._say(kept=[*self.now["kept"], was.name])
+            return
+        self._collection.moved([(song.path, str(now) + song.path[len(str(was)):]) for song in self._collection.songs("phone")
+                                if _is_in(song.path, was)], "phone")
+        self._say(renamed=[*self.now["renamed"], {"was": was.name, "is": now.name}])
 
     def _wait(self, on_the_way: list[tuple[Song, Path]], most: int) -> bool:
         """Wait until no more than this many songs are on the way. False when the phone does not answer."""

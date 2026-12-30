@@ -18,7 +18,7 @@ export const app = $state({
   phone: null,         // what the connected phone is missing: { phones, phone, shelves, count }
   phoneOpen: false,    // its window
   // How the sending goes. late: handed over, but not arrived yet.
-  sending: { state: "", phone: "", sent: 0, total: 0, title: "", late: 0, problem: "", stayed: [] },
+  sending: { state: "", phone: "", sent: 0, total: 0, title: "", late: 0, problem: "", stayed: [], renamed: [], kept: [] },
   matchFor: null,      // the Spotify download whose "Pick another match" window is open
   update: null,        // what the last look at GitHub found: { behind, changes, can_update, reason, ... }
   updateChecking: false,
@@ -200,6 +200,7 @@ export async function start() {
       if (before !== "sending" || event.state !== "done" || app.phoneOpen) return;   // its window says it already
       if (event.problem) notify("The phone went quiet, not every song has arrived. Look in the Library, under To the phone.", "problem");
       else if (event.sent) notify(`${event.sent === 1 ? "1 song has" : `${event.sent} songs have`} arrived on your phone.`, "good");
+      else if (event.renamed.length) notify("The month is up to date on your phone.", "good");
     },
     library: () => app.historyVersion++,   // songs were found, moved or put away
     progress: (event) => (progress[event.id] = event),
