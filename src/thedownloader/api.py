@@ -754,7 +754,8 @@ def create_app(state: AppState) -> Starlette:
             raise ApiError(422, "Not a valid video.")
         # A YouTube address is built here from a checked ID. A SoundCloud address passed the strict
         # soundcloud.com/<artist>/<track> check, so it cannot lead anywhere else.
-        webbrowser.open(video_id if soundcloud.is_track(video_id) else f"https://music.youtube.com/watch?v={video_id}")
+        place = "www" if body.get("kind") == "youtube" else "music"  # YouTube Music does not play what is no music
+        webbrowser.open(video_id if soundcloud.is_track(video_id) else f"https://{place}.youtube.com/watch?v={video_id}")
         return {"ok": True}
 
     # ---- the engine --------------------------------------------------------

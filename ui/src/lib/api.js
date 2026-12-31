@@ -48,7 +48,7 @@ export const api = {
   job: (id, action) => call("POST", `/api/jobs/${id}/${action}`),
   matches: (id, query = "") => call("GET", `/api/jobs/${id}/matches${query ? `?q=${encodeURIComponent(query)}` : ""}`),
   rematch: (id, videoId) => call("POST", `/api/jobs/${id}/rematch`, { video_id: videoId }),
-  listen: (videoId) => call("POST", "/api/listen", { video_id: videoId }),
+  listen: (videoId, kind = "") => call("POST", "/api/listen", { video_id: videoId, kind }),
   putAwayWaiting: () => call("GET", "/api/put-away"),
   putAway: (folders) => call("POST", "/api/put-away", { folders }),
   putAwayUndo: () => call("POST", "/api/put-away/undo"),

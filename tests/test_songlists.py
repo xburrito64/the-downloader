@@ -11,7 +11,7 @@ from unittest import mock
 
 from tests.test_collection import FFMPEG, Songs
 from tests.test_playlists import Living as _Living
-from thedownloader import songlists, tagging
+from thedownloader import engine, songlists, tagging
 from thedownloader.matching import Candidate, Matcher
 from thedownloader.providers.base import Item, ProviderError
 
@@ -226,6 +226,37 @@ class Finding(unittest.TestCase):
         self.assertEqual((item.album, item.duration_seconds, item.cover_url),
                          ("Left of the Middle", 244, "https://yt3.googleusercontent.com/abc=w544-h544-l90-rj"))
         self.assertIsInstance(found, Candidate)
+
+    def test_a_link_to_any_video_is_a_match(self):
+        from thedownloader.providers.base import Resolved
+        from thedownloader.providers.spotify import SpotifyProvider
+        asked, length = [], [19]
+
+        class YouTube:
+            def resolve(self, link):
+                asked.append(link)
+                return Resolved("video", "Zoo", [Item("youtube", link[-11:], link, "Me at the zoo", "jawed", duration_seconds=length[0])])
+
+        matcher = Matcher()
+        matcher._ytm = mock.Mock()
+        matcher._made_with = engine.generation
+        spotify = SpotifyProvider("", YouTube(), matcher)
+        song = Item("spotify", "x", "", "Zoo", "Someone")
+        matcher._ytm.get_song.return_value = {"playabilityStatus": {"status": "UNPLAYABLE"}}  # as for every video that is no music
+        for link in ("https://www.youtube.com/watch?v=jNQXAC9IVRw&t=3", "https://youtu.be/jNQXAC9IVRw?si=x", "youtube.com/shorts/jNQXAC9IVRw",
+                     "https://www.youtube.com/live/jNQXAC9IVRw?feature=share"):
+            found = spotify.search_matches(song, link)
+            self.assertEqual([(one.video_id, one.title, one.kind, one.duration_seconds) for one in found], [("jNQXAC9IVRw", "Me at the zoo", "youtube", 19)])
+        self.assertEqual(set(asked), {"https://www.youtube.com/watch?v=jNQXAC9IVRw"})
+        length[0] = 0  # on air, without an end
+        for wrong in ("https://youtu.be/jNQXAC9IVRw", "https://www.youtube.com/playlist?list=PLx", "https://www.youtube.com/@jawed"):
+            with self.assertRaises(ProviderError):
+                spotify.search_matches(song, wrong)
+        # What YouTube Music does know is still read there, which costs less.
+        asked.clear()
+        matcher._ytm.get_song.return_value = {"playabilityStatus": {"status": "OK"}, "videoDetails": {
+            "videoId": "jNQXAC9IVRw", "title": "Zoo", "author": "Someone", "lengthSeconds": "200", "musicVideoType": "MUSIC_VIDEO_TYPE_ATV"}}
+        self.assertEqual((spotify.search_matches(song, "https://youtu.be/jNQXAC9IVRw")[0].kind, asked), ("song", []))
 
     def test_a_title_alone_is_never_trusted(self):
         from thedownloader.matching import MIN_SCORE

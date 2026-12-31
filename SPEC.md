@@ -1800,4 +1800,18 @@ Wanted by the owner after the first try: open a playlist, click **Put on my phon
 - **On the phone nothing is deleted for it.** What is in the file changes, and a new name is given to the same file.
 - **No lyrics.** Spotify's rules name them as something not to combine with its data.
 
-**What was tested.** 170 checks, six of them new. Media Player and VLC for real, with silent songs. The phone only as a pretend one: whether Samsung Music finds the file, and whether the real phone lets the app change it later, is for the try-out to show.
+**What was tested.** 170 checks, six of them new. Media Player and VLC for real, with silent songs. The phone only as a pretend one.
+
+**First real use:** the owner tried all of it, with the real phone too, and it works well. With that, it is in the app.
+
+### Dec 31, 2026: Other match takes a link to any YouTube video
+
+**The problem.** A pasted YouTube link was refused with "not a video YouTube Music can play", although the same video downloads fine from Home. Other match asked only YouTube Music about it, and that calls every video that is no music unavailable.
+
+**Now** YouTube Music is asked first, because it answers faster, and YouTube itself when it says no. Links to `/live/` recordings are read too. A link that is no single video, a live stream that is still running, and a video that is gone each say so in plain words.
+
+- Only the sound is saved, in the format chosen in Settings, with the title, album and cover the song has in the playlist.
+- A pasted link shows "From your link" and no fit. A low number would look like a warning about something the owner picked on purpose.
+- Listen opens such a video on YouTube, because YouTube Music would not play it.
+
+**What was tested.** 171 checks, one of them new. Seven kinds of real links, and two real videos downloaded, as they are and as mp3.

@@ -82,7 +82,7 @@
     {/if}
     {#if job.provider === "spotify" && ["failed", "cancelled", "done"].includes(job.status)}
       <button class="key" class:quiet={job.status === "done"} onclick={() => (app.matchFor = job)}
-        title="Choose the YouTube Music recording yourself">Other match</button>
+        title="Choose the recording yourself, also with a link">Other match</button>
     {/if}
     {#if onforget}
       <button class="key quiet" onclick={() => onforget(job)} title="Remove from this list. The file stays.">Remove</button>

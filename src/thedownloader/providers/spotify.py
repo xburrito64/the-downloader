@@ -14,7 +14,7 @@ from pathlib import Path
 from .. import spotify_auth, tagging
 from . import soundcloud
 from ..errors import NO_MATCH, SEARCH_FAILED, VIDEO_BLOCKED, known
-from ..matching import MIN_SCORE, Candidate, Matcher
+from ..matching import MIN_SCORE, Candidate, Matcher, score, video_id_in
 from .base import DownloadOptions, Item, Progress, ProviderError, Resolved, Stopped
 from .youtube import YouTubeProvider
 
@@ -26,6 +26,7 @@ _LINK = re.compile(
     r"(?:https?://open\.spotify\.com/(?:intl-[a-z]{2,3}/)?(track|album|playlist)/|spotify:(track|album|playlist):)"
     r"([A-Za-z0-9]{22})"
 )
+_YOUTUBE = re.compile(r"(?:https?://)?(?:[\w-]+\.)*(?:youtube\.com|youtu\.be)/", re.IGNORECASE)
 _MAX_WAIT = 15  # seconds the app is willing to wait when Spotify says "slow down"
 
 
@@ -282,10 +283,25 @@ class SpotifyProvider:
         link = soundcloud.link_in(query)
         if link:
             return [soundcloud.candidate(item, link)]
+        video_id = video_id_in(query)
+        if not video_id and _YOUTUBE.match(query.strip()):
+            raise ProviderError("This link is not a single video. Open the video itself and copy the link there.")
         try:
-            return self._matcher.search(item, query)
+            found = self._matcher.search(item, query)
         except Exception as exc:
-            raise ProviderError(_search_problem(exc)) from exc
+            if not video_id:
+                raise ProviderError(_search_problem(exc)) from exc
+            found = []
+        # YouTube Music only knows music. Any other video is still there on YouTube itself.
+        return found or ([self._video(item, video_id)] if video_id else [])
+
+    def _video(self, item: Item, video_id: str) -> Candidate:
+        """Any video on YouTube, as a match. Says why when it cannot be had."""
+        video = self._youtube.resolve(f"https://www.youtube.com/watch?v={video_id}").items[0]
+        if not video.duration_seconds:
+            raise ProviderError("This is a live stream. Only a video that is finished can be downloaded.")
+        return Candidate(video_id, video.title, video.artist, "", video.duration_seconds, "youtube",
+                         score(item, video.title, [video.artist], video.duration_seconds, "video"))
 
     def search(self, words: str) -> Resolved:
         """Songs for some words typed on Home. Nothing of this comes from Spotify."""

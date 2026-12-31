@@ -49,7 +49,7 @@ class Candidate:
     artist: str
     album: str
     duration_seconds: int
-    kind: str  # "song" (official audio), "video", or "soundcloud" (a pasted SoundCloud link)
+    kind: str  # "song" (official audio), "video", or for a pasted link "youtube" (not on YouTube Music) or "soundcloud"
     score: float  # 0.0 to 1.0
     cover_url: str = ""  # only for SoundCloud; YouTube pictures are found from the video ID
     art: str = ""  # the album's picture, for songs that come without one
@@ -185,7 +185,7 @@ def _duration(result: dict) -> int:
         return 0
 
 
-_LINK_ID = re.compile(r"(?:[?&]v=|youtu\.be/|/shorts/|/embed/)([A-Za-z0-9_-]{11})")
+_LINK_ID = re.compile(r"(?:[?&]v=|youtu\.be/|/shorts/|/embed/|/live/)([A-Za-z0-9_-]{11})")
 _BARE_ID = re.compile(r"^[A-Za-z0-9_-]{11}$")
 
 

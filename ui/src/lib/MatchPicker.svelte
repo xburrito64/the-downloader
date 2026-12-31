@@ -34,9 +34,10 @@
     look(query.trim());
   }
 
-  const isLink = (text) => /youtu/i.test(text);
+  const isLink = (text) => /youtube\.com\/|youtu\.be\//i.test(text);
   const isSoundCloud = (text) => /soundcloud\.com\//i.test(text);
-  const kinds = { song: "Song", video: "Video", soundcloud: "SoundCloud" };
+  const pasted = $derived(isLink(searched) || isSoundCloud(searched));   // then it is what was asked for, however well it fits
+  const kinds = { song: "Song", video: "Video", youtube: "YouTube video", soundcloud: "SoundCloud" };
 
   function close() {
     app.matchFor = null;
@@ -78,9 +79,9 @@
     {#if problem}
       <p class="problem">{problem}</p>
     {:else if !found}
-      <p class="note">{isSoundCloud(searched) ? "Reading the SoundCloud link" : "Searching YouTube Music"}</p>
+      <p class="note">{isSoundCloud(searched) ? "Reading the SoundCloud link" : isLink(searched) ? "Reading the YouTube link" : "Searching YouTube Music"}</p>
     {:else if !found.length}
-      <p class="note">{searched ? (isLink(searched) ? "That link is not a video YouTube Music can play." : "Nothing found for this search. Try other words, or paste a link from YouTube Music.")
+      <p class="note">{searched ? (isLink(searched) ? "There is no video at this link." : "Nothing found for this search. Try other words, or paste a link from YouTube.")
         : "YouTube Music has nothing under this title and artist. Search above with other words, or paste a link."}</p>
     {:else}
       <ul>
@@ -90,14 +91,14 @@
             <div class="text">
               <h4 title={candidate.title}>{candidate.title}</h4>
               <p>{candidate.artist || "Unknown artist"} · {duration(candidate.duration_seconds)} · {kinds[candidate.kind] || "Video"}</p>
-              <p class="fit" class:low={candidate.score < 0.6}>{Math.round(candidate.score * 100)}% fit{candidate.chosen ? " · picked before" : ""}</p>
+              <p class="fit" class:low={!pasted && candidate.score < 0.6}>{pasted ? "From your link" : `${Math.round(candidate.score * 100)}% fit`}{candidate.chosen ? " · picked before" : ""}</p>
             </div>
-            <button class="key" onclick={() => api.listen(candidate.video_id).catch((error) => notify(error.message, "problem"))}>Listen</button>
+            <button class="key" onclick={() => api.listen(candidate.video_id, candidate.kind).catch((error) => notify(error.message, "problem"))}>Listen</button>
             <button class="key use" onclick={() => use(candidate)} disabled={busy}>Use this</button>
           </li>
         {/each}
       </ul>
-      <p class="note small">Fit is how well the title, artist and length agree with Spotify. Listen opens it in your browser. Not here? Search above, or paste a link from music.youtube.com or soundcloud.com.</p>
+      <p class="note small">{pasted ? "" : "Fit is how well the title, artist and length agree with Spotify. "}Listen opens it in your browser. Not here? Search above, or paste a link to any video on YouTube, or to a track on SoundCloud. Only its sound is saved, with the title and cover the song has here.</p>
     {/if}
   </div>
 </div>
