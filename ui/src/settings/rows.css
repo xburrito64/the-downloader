@@ -1,0 +1,62 @@
+/* How the settings themselves look. --tone is the group's own colour; the rest comes from the version around them:
+   --page (what they lie on), --words, --quiet, --hole (boxes and wells), --lift (keys), --line, --drop (hard shadows). */
+.rows { display: grid; align-content: start; color: var(--words); }
+.rows h3 { font: 700 17px/1.3 var(--font-body); display: flex; align-items: center; gap: 8px; }
+.rows p, .rows li { font-size: 14px; line-height: 1.45; color: var(--quiet); }
+.rows .good { color: var(--yes, var(--good)); } .rows .bad { color: var(--no, var(--rose)); } .rows .loud { color: var(--tone); }
+.rows .row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 22px; align-items: center; padding: 14px 0; border-top: 2px solid var(--line); }
+.rows > .row:first-child { border-top: 0; padding-top: 4px; }
+.rows .tall { grid-template-columns: minmax(0, 1fr); gap: 9px; }
+.rows .what { min-width: 0; }
+.rows .more { grid-column: 1 / -1; display: grid; gap: 7px; margin: 2px 0 4px; padding: 11px 14px 12px; background: var(--hole); border-left: 4px solid var(--tone); border-radius: 0 var(--r-s) var(--r-s) 0; max-width: 72ch; animation: unfold 200ms ease-out; }
+.rows ul.more { padding-left: 32px; gap: 2px; }
+@keyframes unfold { from { opacity: 0; transform: translateY(-6px); } }
+
+.rows .ask { width: 20px; height: 20px; padding: 0; border: 0; border-radius: 6px; cursor: pointer; background: var(--lift); color: var(--quiet); font: 800 13px/20px var(--font-body); }
+.rows .ask:hover, .rows .ask[aria-expanded="true"] { background: var(--tone); color: var(--on-tone, #1a0d12); }
+
+/* either/or: the chosen one wears the group's colour */
+.rows .pick { display: inline-flex; gap: 4px; padding: 4px; background: var(--hole); border-radius: 12px; justify-self: end; }
+.rows .pick.wrap { flex-wrap: wrap; justify-self: start; }
+.rows .pick button { border: 0; background: none; cursor: pointer; padding: 6px 13px 7px; border-radius: 8px; font-weight: 800; font-size: 14.500px; color: var(--quiet); white-space: nowrap; transition: transform var(--settle) var(--spring); }
+.rows .pick button:hover { color: var(--words); background: var(--line); }
+.rows .pick button:active { transform: scale(.92); transition-duration: 80ms; }
+.rows .pick button[aria-pressed="true"] { background: var(--tone); color: var(--on-tone, #1a0d12); }
+
+.rows .line { display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: center; min-width: 0; }
+.rows code { flex: 0 1 auto; min-width: 0; max-width: 100%; font: 600 14px/1.4 Consolas, monospace; background: var(--hole); padding: 8px 12px; border-radius: var(--r-s); user-select: text; overflow-wrap: anywhere; color: var(--words); }
+.rows .tap { border: 0; cursor: pointer; padding: 7px 14px 8px; border-radius: var(--r-s); white-space: nowrap; background: var(--lift); color: var(--words); font-weight: 800; font-size: 14px; box-shadow: 0 3px 0 var(--drop); transition: transform var(--quick), box-shadow var(--quick); }
+.rows .tap:hover { transform: translateY(-1px); box-shadow: 0 4px 0 var(--drop); }
+.rows .tap:active { transform: translateY(2px); box-shadow: 0 1px 0 var(--drop); }
+.rows .tap.main { background: var(--tone); color: var(--on-tone, #1a0d12); }
+.rows .tap[disabled] { opacity: .55; cursor: default; transform: none; }
+
+/* what is only looked at once in a while is folded away */
+.rows .fold { display: flex; align-items: center; gap: 11px; width: 100%; text-align: left; border: 0; border-top: 2px solid var(--line); background: none; cursor: pointer; padding: 13px 0; font-size: 14px; color: var(--quiet); }
+.rows > .fold:first-child { border-top: 0; }
+.rows .fold b { font-size: 17px; font-weight: 700; color: var(--words); margin-right: 8px; }
+.rows .fold i { flex: none; width: 9px; height: 9px; border: solid var(--tone); border-width: 0 3px 3px 0; transform: rotate(-45deg); transition: transform var(--quick); margin: 0 3px; }
+.rows .fold[aria-expanded="true"] i { transform: translateY(-2px) rotate(45deg); }
+.rows .fold:hover b { color: var(--tone-text, var(--tone)); }
+.rows .inside { display: grid; gap: 12px; padding: 2px 0 16px 26px; animation: unfold 200ms ease-out; }
+.rows .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.rows .field { display: grid; gap: 4px; min-width: 0; font-size: 14px; font-weight: 700; color: var(--quiet); }
+.rows .well { padding: 9px 12px; border: 2px solid var(--line); background: var(--hole); color: var(--words); }
+.rows .well:focus { border-color: var(--tone); }
+.rows ol, .rows ul:not(.more) { margin: 0; padding-left: 20px; display: grid; gap: 10px; }
+.rows ul:not(.more) { gap: 5px; }
+.rows ol .line, .rows ol .field { margin-top: 7px; max-width: 460px; }
+.rows li b { color: var(--words); }
+.rows li b.good { color: var(--yes, var(--good)); } .rows li b.bad { color: var(--no, var(--rose)); }
+.rows .checks { list-style: none; padding: 0; }
+.rows .checks li { display: grid; grid-template-columns: 78px minmax(0, 1fr); gap: 10px; overflow-wrap: anywhere; }
+.rows .checks em { font-style: normal; color: var(--words); } .rows .checks strong { color: var(--words); }
+
+.rows .sung { display: grid; gap: 6px; padding: 0 0 14px; }
+.rows .sung .bar { height: 10px; background: var(--hole); border-radius: 5px; overflow: hidden; }
+.rows .sung .bar i { display: block; height: 100%; background: var(--tone); transition: width 300ms; }
+.rows .sung .busy i { animation: hum 1.4s ease-in-out infinite; }
+.rows .sung p b { color: var(--words); }
+@keyframes hum { 50% { opacity: .6; } }
+
+@media (max-width: 1000px) { .rows .row { grid-template-columns: minmax(0, 1fr); } .rows .pick { justify-self: start; } }
