@@ -70,6 +70,51 @@ class Listening(_Api):
         first.join(5)
         self.assertEqual((answers["one"][1], list(self.temp.iterdir())), ({"ready": False}, []))
 
+    def test_soon_is_better_than_best(self):
+        import yt_dlp
+
+        from thedownloader.providers.base import DownloadOptions, Item, ProviderError
+        from thedownloader.providers.youtube import YouTubeProvider
+
+        tried, refused = [], set()
+        target = self.temp / "sound"
+
+        class Fake:
+            def __init__(self, options):
+                self.options = options
+                self.way = "at once" if "extractor_args" in options else "usual"
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_):
+                return False
+
+            def extract_info(self, url, download):
+                tried.append(self.way)
+                if self.way in refused:
+                    raise yt_dlp.utils.DownloadError("Video unavailable")
+                return {}
+
+            def process_ie_result(self, info, download):
+                target.with_suffix(".m4a").write_bytes(b"x")
+                return {"requested_downloads": [{"filepath": str(target.with_suffix(".m4a"))}]}
+
+        def get(quick, url="https://music.youtube.com/watch?v=x"):
+            tried.clear()
+            YouTubeProvider().download(Item("youtube", "x", url, "", ""), DownloadOptions("audio", "original", "best", target, quick), lambda _: None, lambda: False)
+            return list(tried)
+
+        with mock.patch.object(yt_dlp, "YoutubeDL", Fake):
+            self.assertEqual(get(True), ["at once"])
+            self.assertEqual(get(False), ["usual"])  # a real download always has the best sound
+            self.assertEqual(get(True, "https://soundcloud.com/a/b"), ["usual"])
+            refused.add("at once")
+            self.assertEqual(get(True), ["at once", "usual"])
+            refused.add("usual")
+            with self.assertRaises(ProviderError):
+                get(True)
+
     def test_trouble_is_said(self):
         self.youtube.answer = lambda item: "This video is private."
         self.assertEqual(self.hear(ONE), (422, {"detail": "This video is private."}))

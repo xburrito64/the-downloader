@@ -31,6 +31,7 @@
     look("");
     return () => {
       asked++;
+      clearTimeout(resting);
       hush();
       api.hearStop().catch(() => {});
     };
@@ -49,7 +50,26 @@
     heard = null;
   }
 
+  // It begins to load when the mouse rests on "Listen": by the click, part of the wait is over.
+  let ahead = null;                       // { id, answer }
+  let resting;
+  function rest(candidate) {
+    clearTimeout(resting);
+    const id = candidate.video_id;
+    if (heard?.state === "fetching" || heard?.id === id || ahead?.id === id) return;
+    resting = setTimeout(() => load(id).catch(() => {}), 120);
+  }
+  function load(id) {
+    if (ahead?.id === id) return ahead.answer;
+    const mine = { id, answer: api.hear(id) };
+    ahead = mine;
+    const over = () => ahead === mine && (ahead = null);
+    mine.answer.then(over, over);
+    return mine.answer;
+  }
+
   async function hear(candidate) {
+    clearTimeout(resting);
     const id = candidate.video_id;
     if (heard?.id === id && !heard.problem) {
       if (heard.state === "playing") sound.pause();
@@ -58,10 +78,10 @@
       return;
     }
     hush();
-    app.hearing = null;
+    if (ahead?.id !== id) app.hearing = null;
     heard = { id, state: "fetching", at: 0, long: 0, problem: "" };
     try {
-      const answer = await api.hear(id);
+      const answer = await load(id);
       if (!answer.ready || heard?.id !== id || heard.state !== "fetching") return;
       sound.src = soundOf(id);
       sound.volume = 0.8;
@@ -158,7 +178,7 @@
               <p>{candidate.artist || "Unknown artist"} · {duration(candidate.duration_seconds)} · {kinds[candidate.kind] || "Video"}</p>
               <p class="fit" class:low={!pasted && candidate.score < 0.6}>{pasted ? "From your link" : `${Math.round(candidate.score * 100)}% fit`}{candidate.chosen ? " · picked before" : ""}</p>
             </div>
-            <button class="key" onclick={() => hear(candidate)}>{on && !on.problem ? { fetching: "Stop", playing: "Pause", paused: "Go on" }[on.state] : "Listen"}</button>
+            <button class="key" onpointerenter={() => rest(candidate)} onpointerleave={() => clearTimeout(resting)} onclick={() => hear(candidate)}>{on && !on.problem ? { fetching: "Stop", playing: "Pause", paused: "Go on" }[on.state] : "Listen"}</button>
             <button class="key use" onclick={() => use(candidate)} disabled={busy}>Use this</button>
             {#if on}<Hear one={{ ...on, part }} long={candidate.duration_seconds} {jump} browser={() => inBrowser(candidate)} />{/if}
           </li>

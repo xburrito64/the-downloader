@@ -51,6 +51,7 @@ class DownloadOptions:
     audio_format: str  # "original" or "mp3"
     video_quality: str  # "best", "1080p" or "720p"
     target: Path  # full path without file extension
+    quick: bool = False  # only to be heard once: soon is better than best
 
 
 @dataclass

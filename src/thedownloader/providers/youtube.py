@@ -83,6 +83,10 @@ def _to_item(info: dict) -> Item:
     )
 
 
+# How to ask YouTube so that it answers soonest. Its best sound is not in there, but it needs no waiting and no Deno.
+_AT_ONCE = {"extractor_args": {"youtube": {"player_client": ["visionos"]}}, "concurrent_fragment_downloads": 4}
+
+
 class YouTubeProvider:
     name = "youtube"
 
@@ -296,9 +300,20 @@ class YouTubeProvider:
                     raise Stopped()
                 return ydl.process_ie_result(found, download=True)
 
+        def fetch_soon() -> dict | None:
+            """The sound that YouTube hands out at once. The best one it only gives after some five seconds.
+            None when there is none like that: then the usual way has it."""
+            try:
+                return fetch({**_AT_ONCE, "format": "234/233"})
+            except yt_dlp.utils.DownloadCancelled:
+                raise
+            except yt_dlp.utils.DownloadError:
+                logger.last_error = ""
+                return None
+
         try:
             try:
-                info = fetch({})
+                info = (fetch_soon() if options.quick and "soundcloud.com/" not in item.url else None) or fetch({})
             except yt_dlp.utils.DownloadError as exc:
                 # Without a login first: most videos need none, and it keeps the account out of it.
                 # Only a video that YouTube gives to signed-in accounts alone is tried again with the login.

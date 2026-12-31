@@ -1855,6 +1855,8 @@ Wrapped presents lie under the lantern tree until their folder is moved away.
 
 **Now** it plays in the window, with a bar to jump along. Going back and forth between two matches keeps the place in each. Under the title the song's own length is named, because a match of another length is often the wrong one. While one plays, four mushrooms dance on its picture. "In the browser" is still there, for seeing the video.
 
-**How.** `hearing.py` fetches the sound the same way a download does, so whatever plays can also be downloaded, SoundCloud too. It goes into a folder of its own among Windows' temporary files, which is taken away when the window with the matches closes. It never shows up in the queue, the library or the music. A stream straight from YouTube would start a little sooner, but would be a second way of fetching that can break.
+**How.** `hearing.py` fetches the sound through the same code as a download, SoundCloud too. It goes into a folder of its own among Windows' temporary files, which is taken away when the window with the matches closes. It never shows up in the queue, the library or the music.
 
-**How long it takes.** About 2 seconds, measured with real songs. The first one after opening the app took 9.
+**How long it takes.** About 2 seconds. In the first version it took 8 to 10, and that was too long: YouTube hands out its best sound only some 5 seconds after it was asked, and reading the details took 3 more. For hearing, the app now asks for a version (128 kbit/s) that comes at once. When a video has none, it goes the usual way. It also begins to load when the mouse rests on "Listen", so part of the wait is over by the click. Real downloads always wait for the best sound, as before.
+
+**Lyrics, looked at but not built.** The owner would like them. Nearly all the music is .opus, and people report that the phone's music app does not show words in those. Spotify's rules also name lyrics as something not to combine with its songs. Test songs with made-up words are being tried on the phone first.

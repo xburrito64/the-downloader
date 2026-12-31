@@ -1,6 +1,6 @@
 """Hearing a possible match inside the app, before picking it.
 
-The sound is fetched the same way a download is, into a folder of its own among Windows' temporary files.
+The sound is fetched nearly the same way a download is, only sooner and not in the best quality, into a folder of its own among Windows' temporary files.
 Nothing of it reaches the music: it is taken away when the window with the matches closes.
 """
 
@@ -47,7 +47,7 @@ class Hearing:
                 self._ready[match_id] = path
                 return True
             self._stop = stop = threading.Event()
-            if self._folder is None:
+            if self._folder is None or not self._folder.is_dir():  # Windows may tidy its temporary files up
                 _sweep()
                 self._folder = Path(tempfile.mkdtemp(prefix=_NAME))
             folder = self._folder
@@ -56,12 +56,13 @@ class Hearing:
 
         def on_progress(now: Progress) -> None:
             nonlocal last
-            if time.monotonic() - last > 0.15 and not stop.is_set():
+            # Sound that comes in pieces begins with a "100 %" of its own, for the list of the pieces.
+            if now.fraction < 1 and time.monotonic() - last > 0.15 and not stop.is_set():
                 last = time.monotonic()
                 self._tell({"type": "hearing", "id": match_id, "part": round(now.fraction, 2)})
 
         try:
-            path = self._youtube().download(Item("youtube", match_id, url, "", ""), DownloadOptions("audio", "original", "best", place / "sound"),
+            path = self._youtube().download(Item("youtube", match_id, url, "", ""), DownloadOptions("audio", "original", "best", place / "sound", quick=True),
                                             on_progress, stop.is_set)
         except (Stopped, ProviderError) as exc:
             self._drop(place, folder)
