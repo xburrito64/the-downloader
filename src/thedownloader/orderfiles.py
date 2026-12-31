@@ -19,8 +19,10 @@ def _line(text: str) -> str:
 
 def make(title: str, list_id: str, songs: list[tuple[str, int, str]]) -> bytes:
     """songs: for each its path inside the folder (or a whole one), its length in seconds, and what it is called."""
-    lines = ["#EXTM3U", f"{_MARK}{list_id}", f"#PLAYLIST:{_line(title)}"]
+    lines = ["#EXTM3U", f"{_MARK}{_line(list_id)}", f"#PLAYLIST:{_line(title)}"]
     for path, seconds, name in songs:
+        if "\n" in path or "\r" in path:
+            continue  # no file is called that; it would be two lines
         path = path if os.path.isabs(path) else path.replace("\\", "/")
         lines += [f"#EXTINF:{seconds or -1},{_line(name)}", f"./{path}" if path.startswith("#") else path]
     return ("\n".join(lines) + "\n").encode("utf-8", "replace")

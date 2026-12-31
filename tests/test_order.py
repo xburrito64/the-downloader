@@ -128,6 +128,10 @@ class Files(unittest.TestCase):
         data = orderfiles.make("Two\nlines", "spotify:x", [("a\\#1.opus", 61, "A - 1"), ("#2.opus", 0, "夜\n- 2"), ("ヨルシカ.opus", 5, "C")])
         self.assertEqual(data.decode(), "#EXTM3U\n#THE-DOWNLOADER:spotify:x\n#PLAYLIST:Two lines\n#EXTINF:61,A - 1\na/#1.opus\n"
                                         "#EXTINF:-1,夜 - 2\n./#2.opus\n#EXTINF:5,C\nヨルシカ.opus\n")
+        # Whatever a name or an ID holds, it never becomes a line of its own.
+        data = orderfiles.make("a\n\\\\x\\1", "id\r\n\\\\x\\2", [("a.opus", 1, "b\n\\\\x\\3"), ("c\n\\\\x\\4.opus", 1, "c")])
+        self.assertEqual([line for line in data.decode().splitlines() if not line.startswith("#")], ["a.opus"])
+        data = orderfiles.make("x", "spotify:x", [])
         self.assertEqual((orderfiles.whose(data), orderfiles.whose(b"#EXTM3U\nx.mp3\n"), orderfiles.whose(b"\xff\xfe\x00")), ("spotify:x", "", ""))
 
 

@@ -41,6 +41,7 @@ _NAMES = {
     "list_id": ("playlistid",),
 }
 _SPOTIFY_ID = re.compile(r"(?:^|[:/])([A-Za-z0-9]{22})(?:$|\?)")
+_LIST_ID = re.compile(r"[A-Za-z0-9_-]{1,100}")
 _ISRC = re.compile(r"^[A-Z]{2}[A-Z0-9]{8,12}$")
 _DASH = re.compile(r"\s+[-\u2013\u2014]\s+|\t+")
 # Where Excel could see a cell that begins like a sum. In many countries it splits at ";" and not at ",", so one can
@@ -222,7 +223,9 @@ def read(name: str, data: bytes) -> tuple[Resolved, bool]:
             added[item.source_id] = row.get("added", "")
         names, ids = {row.get("list", "") for row in rows}, {row.get("list_id", "") for row in rows}
         title = names.pop() if len(names) == 1 and "" not in names else title
-        source_id = ids.pop() if len(ids) == 1 and "" not in ids else ""
+        source_id = ids.pop() if len(ids) == 1 else ""
+        if not _LIST_ID.fullmatch(source_id):  # somebody else may have written the file
+            source_id = ""
     else:
         items, left_out = _lines(text)
         sure = "#EXTINF:" in text

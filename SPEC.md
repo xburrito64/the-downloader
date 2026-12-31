@@ -1800,4 +1800,4 @@ Wanted by the owner after the first try: open a playlist, click **Put on my phon
 - **On the phone nothing is deleted for it.** What is in the file changes, and a new name is given to the same file.
 - **No lyrics.** Spotify's rules name them as something not to combine with its data.
 
-**What was tested.** 169 checks, five of them new. Media Player and VLC for real, with silent songs. The phone only as a pretend one: whether Samsung Music finds the file, and whether the real phone lets the app change it later, is for the try-out to show.
+**What was tested.** 170 checks, six of them new. Media Player and VLC for real, with silent songs. The phone only as a pretend one: whether Samsung Music finds the file, and whether the real phone lets the app change it later, is for the try-out to show.

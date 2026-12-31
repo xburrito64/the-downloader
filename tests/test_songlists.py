@@ -73,6 +73,12 @@ class Reading(unittest.TestCase):
             with mock.patch("requests.get", side_effect=AssertionError("asked")):
                 self.assertIsNone(tagging.fetch_cover(wrong))
 
+    def test_an_id_is_only_ever_an_id(self):
+        table = "Title,Artist,Playlist id\nTorn,Natalie Imbruglia,\"{}\"\n"
+        self.assertEqual(read(table.format("37i9dQZF1DX_-a"))[0].source_id, "37i9dQZF1DX_-a")
+        for wrong in ("x\n\\\\server\\share\\a.opus", "../x", "a b", "x" * 101, "é"):
+            self.assertTrue(read(table.format(wrong))[0].source_id.startswith("file-"), wrong)
+
     def test_what_is_no_list(self):
         for wrong in (b"", b"\n\n", b"PK\x03\x04\x00\x00\x00", Songs.made if FFMPEG and Songs.made else b"\0\0"):
             with self.assertRaises(ProviderError):
