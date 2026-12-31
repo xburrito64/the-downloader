@@ -1882,7 +1882,7 @@ Wrapped presents lie under the lantern tree until their folder is moved away.
 
 **The lantern said 1, the playlist said "all there".** A song had been taken out of the playlist on Spotify. Opening the playlist read it anew, but the lantern was not told. Now it is, at once. The app also looks at Spotify again when the owner comes back to its window or opens the playlists, at most once a minute, and after trouble only every ten minutes. Before, it only looked when it was opened.
 
-**Covers on the phone.** The switch has three places: on this PC, on the phone too, off. The cover goes along after the songs, as `folder.jpg`. A new cover is written over the old one, because nothing can be deleted there. A picture the app did not put there is left alone. On the owner's Samsung the covers do show up in the Gallery. Android itself should leave a picture with exactly this name out, a Samsung does not. A `.nomedia` file would hide them, but the songs too, so there is none.
+**Covers on the phone.** The switch has three places: on this PC, on the phone too, off. The cover goes along after the songs, as `folder.jpg`. A new cover is written over the old one, because nothing can be deleted there. A picture the app did not put there is left alone. Android should leave a picture with exactly this name out of the Gallery, and as far as the owner can see, the Samsung does too.
 
 **For the owner's own music player,** which is being planned as a separate app, the format was agreed on:
 
