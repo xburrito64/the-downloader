@@ -235,6 +235,40 @@ class Living(Api, CollectionCase):
         self.assertEqual(self.call("POST", "/api/playlists/add", {"link": "youtube.com/list"})[0], 200)
         self.assertTrue(self.look()["Mix"]["up"])
 
+    def test_a_song_that_left_leaves_the_lantern_too(self):
+        jam = self.spotify.put("Jam", 1, 2)
+        self.look()
+        self.get(jam)
+        self.spotify.lists[jam[8:]] |= {"numbers": (1, 2, 3), "version": "2"}
+        self.assertEqual(self.numbers(self.look()["Jam"]), (2, 1, 0))
+        # The song is taken out again. The new version is known, but the songs were not read yet: a click does it.
+        self.spotify.lists[jam[8:]] |= {"numbers": (1, 2), "version": "3"}
+        self.store.save_lists("spotify", self.state.provider("spotify").my_lists())
+        with mock.patch.object(self.state.hub, "publish") as said:
+            self.assertEqual(self.one(jam)["new"], 0)
+            told = [call.args[0]["card"] for call in said.call_args_list if call.args[0].get("card")]
+            self.assertEqual([(card["id"], *self.numbers(card)) for card in told], [(jam, 2, 0, 0)])
+            said.reset_mock()
+            self.one(jam)  # nothing new, nothing to tell
+            self.assertFalse([call for call in said.call_args_list if call.args[0].get("card")])
+
+    def test_back_in_the_app_it_looks_again(self):
+        jam = self.spotify.put("Jam", 1)
+        self.look()
+        quiet = lambda: self.call("POST", "/api/playlists/look", {"quiet": True})[1]["started"]
+        self.assertFalse(quiet())  # it has only just looked
+        self.state.playlists._looked -= 61
+        self.spotify.lists[jam[8:]] |= {"name": "Jam 2", "version": "2"}
+        self.assertTrue(quiet())
+        self.until(lambda: not self.state.playlists.looking)
+        self.assertEqual([row["title"] for row in self.store.lists() if row["source_id"] == jam[8:]], ["Jam 2"])
+        self.state.playlists._looked -= 61
+        self.state.playlists.problem = "no internet"
+        self.assertFalse(quiet())  # after trouble it leaves Spotify alone for longer
+        self.state.playlists._looked -= 600
+        self.assertTrue(quiet())
+        self.until(lambda: not self.state.playlists.looking)
+
     def test_it_looks_by_itself_once(self):
         self.spotify.put("Jam", 1)
         self.state.playlists.start_delay = 0

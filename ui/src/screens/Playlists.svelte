@@ -267,6 +267,7 @@
   });
 
   onMount(() => {
+    api.playlistsFreshen().catch(() => {});   // something may have changed on Spotify meanwhile
     loadLists();
     loadPresents();
     ended.add(arrived);

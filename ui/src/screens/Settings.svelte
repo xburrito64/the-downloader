@@ -89,6 +89,8 @@
     await attempt(() => saveSettings({ [key]: value }));
   }
 
+  const covers = (here, phone) => attempt(() => saveSettings({ folder_covers: here, phone_covers: phone }));
+
   async function keepLists(on) {
     if (on === app.settings.keep_song_lists) return;
     if (!on) await set("keep_song_lists", false);
@@ -189,10 +191,11 @@
         <span>Playlist cover in each playlist's folder</span>
         <span class="line wrap">
           <span class="seg" role="group" aria-label="Playlist cover in each playlist's folder">
-            <button aria-pressed={app.settings.folder_covers} onclick={() => set("folder_covers", true)}>In each folder</button>
-            <button aria-pressed={!app.settings.folder_covers} onclick={() => set("folder_covers", false)}>Off</button>
+            <button aria-pressed={app.settings.folder_covers && !app.settings.phone_covers} onclick={() => covers(true, false)}>On this PC</button>
+            <button aria-pressed={app.settings.folder_covers && app.settings.phone_covers} onclick={() => covers(true, true)}>On the phone too</button>
+            <button aria-pressed={!app.settings.folder_covers} onclick={() => covers(false, false)}>Off</button>
           </span>
-          <span class="hint">The cover looks out of the folder in the Explorer, and changes when it changes on Spotify. A folder with a picture of your own in it is left alone. Covers stay on this PC and don't go to the phone.</span>
+          <span class="hint">The cover looks out of the folder in the Explorer, and changes when it changes on Spotify. A folder with a picture of your own in it is left alone. On the phone, music apps can show them. They may turn up in the Gallery too.</span>
         </span>
       </div>
     </section>

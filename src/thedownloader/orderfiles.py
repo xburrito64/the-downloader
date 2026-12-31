@@ -13,21 +13,40 @@ from pathlib import Path
 
 ENDING = ".m3u"
 _MARK = "#THE-DOWNLOADER:"  # players skip every line that begins with #
+# For a player that knows them: a song of the playlist without a file here, at its place in the order; when the song
+# on the next lines was added to the playlist; and that the file is whole.
+_MISSING, _ADDED, _END = "#THE-DOWNLOADER-MISSING:", "#THE-DOWNLOADER-ADDED:", "#THE-DOWNLOADER-END"
 
 
 def _line(text: str) -> str:
     return " ".join(text.split())
 
 
-def make(title: str, list_id: str, songs: list[tuple[str, int, str]]) -> bytes:
-    """songs: for each its path inside the folder (or a whole one), its length in seconds, and what it is called."""
+def make(title: str, list_id: str, songs: list[tuple[str, int, str]], missing: list[tuple[int, int, str, str]] = (),
+         added: dict[str, str] | None = None) -> bytes:
+    """songs: for each its path inside the folder (or a whole one), its length in seconds, and what it is called.
+    missing: before which of them a song is missing, its length, its ISRC, and what it is called.
+    added: the day each path was added to the playlist, as far as it is known."""
+    gaps: dict[int, list[str]] = {}
+    for at, seconds, isrc, name in missing:
+        gaps.setdefault(at, []).append(f"{_MISSING}{seconds or -1},{_line(isrc).replace(',', '')},{_line(name)}")
     lines = ["#EXTM3U", f"{_MARK}{_line(list_id)}", f"#PLAYLIST:{_line(title)}"]
-    for path, seconds, name in songs:
+    for number, (path, seconds, name) in enumerate(songs):
+        lines += gaps.pop(number, [])
         if "\n" in path or "\r" in path:
             continue  # no file is called that; it would be two lines
+        if (added or {}).get(path):
+            lines.append(_ADDED + _line(added[path]))
         path = path if os.path.isabs(path) else path.replace("\\", "/")
         lines += [f"#EXTINF:{seconds or -1},{_line(name)}", f"./{path}" if path.startswith("#") else path]
+    lines += [line for group in gaps.values() for line in group] + [_END]
     return ("\n".join(lines) + "\n").encode("utf-8", "replace")
+
+
+def order_of(data: bytes) -> bytes:
+    """A playlist file without the lines about missing songs and days: what every player reads."""
+    extra = tuple(mark.encode() for mark in (_MISSING, _ADDED, _END))
+    return b"".join(line for line in data.splitlines(keepends=True) if not line.startswith(extra))
 
 
 def whose(data: bytes) -> str:

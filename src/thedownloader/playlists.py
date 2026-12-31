@@ -22,14 +22,15 @@ from pathlib import Path
 from . import covers, naming, orderfiles, paths, songlists, spotify_auth
 from .collection import Song, _Index, _key, is_folder_of
 from .lyrics import beside
+from .tophone import PICTURE
 from .providers.base import Item, ProviderError, Resolved
 from .providers.spotify import LIKED
 from .putaway import without_month
 
-LOOK_AGAIN_AFTER = 30 * 60  # seconds: opening the app again soon after does not look again
+LOOK_AGAIN_AFTER = 60  # seconds: a quiet look by itself comes no sooner than this after the last one
+AFTER_TROUBLE = 10 * 60  # and when the last one did not work
 _START_DELAY = 4.0  # the window opens first
 _PAUSE = 0.12  # between two playlists, to be easy on Spotify
-PICTURE = "folder.jpg"  # the name Windows looks for
 _PICTURES = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp"}
 _CALM = 0.4  # the same while all of them are read
 
@@ -50,6 +51,7 @@ class Playlists:
         self._lock = threading.Lock()
         self._closing = threading.Event()
         self._looker: threading.Thread | None = None
+        self._looked = float("-inf")  # when the last look began
         self.problem = ""  # why the last look did not work, written for the user
         self.start_delay, self.pause, self.calm = _START_DELAY, _PAUSE, _CALM
         self.player = None  # opens songs in the player; set by the app, so that no check ever makes a sound
@@ -83,16 +85,25 @@ class Playlists:
     def _ready(self) -> bool:
         return bool(spotify_auth.is_logged_in() or any(row["provider"] == "youtube" for row in self._store.lists()))
 
-    def look(self, delay: float = 0.0) -> bool:
-        """Look for new songs in the background. False when it is doing that already."""
+    def freshen(self) -> bool:
+        """A quiet look, because the owner came back to the app: something may have changed on Spotify meanwhile."""
+        since = time.monotonic() - self._looked
+        if not self._ready() or since < (AFTER_TROUBLE if self.problem else LOOK_AGAIN_AFTER):
+            return False
+        return self.look(keep=False)
+
+    def look(self, delay: float = 0.0, keep: bool = True) -> bool:
+        """Look for new songs in the background. False when it is doing that already.
+        keep: also bring the kept song lists up to date, when they are wanted."""
         with self._lock:
             if (self._looker is not None and self._looker.is_alive()) or self._closing.is_set():
                 return False
-            self._looker = threading.Thread(target=self._look, args=(delay,), name="playlists", daemon=True)
+            self._looker = threading.Thread(target=self._look, args=(delay, keep), name="playlists", daemon=True)
+            self._looked = time.monotonic() + delay
             self._looker.start()
             return True
 
-    def _look(self, delay: float) -> None:
+    def _look(self, delay: float, keep: bool) -> None:
         if self._closing.wait(delay):
             return
         self._tell(looking=True)
@@ -121,7 +132,7 @@ class Playlists:
         except ProviderError as exc:
             self.problem = str(exc)
         finally:
-            if self._state.settings.keep_song_lists and not self._closing.is_set():
+            if keep and self._state.settings.keep_song_lists and not self._closing.is_set():
                 self.keeping = {**self.keeping, "busy": True}
                 self._tell(looking=False)
                 try:
@@ -318,6 +329,7 @@ class Playlists:
                     raise
                 # Spotify does not answer. What was read last time is good enough to look at and to download.
             row = self._row(list_id)
+            self._tell(looking=self.looking, card=self.card(row, self._on_tree()(row)))  # its lantern has to say the same
         self._state.collection.refresh()
         resolved, groups = self._sorted(row)
         added = {song["item"]["source_id"]: song.get("added", "") for song in row["items"]}
@@ -365,12 +377,15 @@ class Playlists:
 
     # ---- the order of the songs ---------------------------------------------
 
-    def _in_order(self, row: dict, songs: list[tuple[Song, str]]) -> list[tuple[Song, str]]:
+    def _in_order(self, row: dict, songs: list[tuple[Song, str]], missing: list | None = None,
+                  added: dict[str, str] | None = None) -> list[tuple[Song, str]]:
         """Songs of a playlist's folder in the order of the playlist. Behind them what else is in the folder, because
-        it was put there on purpose; but not the songs that left the playlist."""
+        it was put there on purpose; but not the songs that left the playlist.
+        missing, added: are filled for orderfiles.make(). A song the owner does not want is not missing."""
         inside = {song.path: way for song, way in songs}
         index, names = _Index(song for song, _way in songs), self._state.collection._names
         used, taken, result = set(), set(), []
+        days = {song["item"]["source_id"]: song.get("added", "") for song in row["items"]}
 
         def find(item: Item) -> Song | None:
             return next((song for song in index.find(item, names(item)) if song.path not in used), None)
@@ -384,6 +399,10 @@ class Playlists:
             song = find(item)
             if song:
                 take(song)
+                if added is not None and days.get(item.source_id):
+                    added[inside[song.path]] = days[item.source_id][:10]
+            elif missing is not None and item.source_id not in row["skipped"]:
+                missing.append((len(result), item.duration_seconds, item.isrc, f"{item.artist} - {item.title}"))
         kind = "youtube" if row["provider"] == "youtube" else "spotify"
         for entry in row["gone"]:
             song = find(Item(kind, entry["id"], "", entry["title"], entry["artist"]))
@@ -395,11 +414,11 @@ class Playlists:
         return result
 
     @staticmethod
-    def _file(row: dict, songs: list[tuple[Song, str]]) -> tuple[str, bytes, str]:
+    def _file(row: dict, songs: list[tuple[Song, str]], missing: list = (), added: dict | None = None) -> tuple[str, bytes, str]:
         """A playlist's file: its name, what is in it, and the playlist's ID."""
         list_id = f"{row['provider']}:{row['source_id']}"
         entries = [(way, song.seconds, os.path.splitext(os.path.basename(way))[0]) for song, way in songs]
-        return naming.safe_name(row["title"]) + orderfiles.ENDING, orderfiles.make(row["title"], list_id, entries), list_id
+        return naming.safe_name(row["title"]) + orderfiles.ENDING, orderfiles.make(row["title"], list_id, entries, missing, added), list_id
 
     def _listed(self) -> list[dict]:
         """The playlists whose songs are known. A loaded list only counts while Spotify does not have it itself."""
@@ -473,7 +492,8 @@ class Playlists:
                 if state.settings.folder_covers:
                     written += self._put_cover(row, place)
                 if state.settings.playlist_files:
-                    name, data, list_id = self._file(row, self._in_order(row, songs))
+                    missing, added = [], {}
+                    name, data, list_id = self._file(row, self._in_order(row, songs, missing, added), missing, added)
                     written += orderfiles.save(place / name, data, list_id)
             except OSError:
                 continue  # a player has it open, or the folder was renamed right now: the next time does it
@@ -513,9 +533,10 @@ class Playlists:
 
         def order(folder: str, songs: list[tuple[Song, str]]) -> tuple[str, bytes, str] | None:
             row = homes.get(_key(without_month(folder))) or next((row for row in rows if is_folder_of(folder, row["title"])), None)
-            ordered = self._in_order(row, songs) if row else []
+            missing, added = [], {}
+            ordered = self._in_order(row, songs, missing, added) if row else []
             # Without the lengths: they are not always known there, and a file that differs only in them is not old.
-            return self._file(row, [(replace(song, seconds=0), way) for song, way in ordered]) if ordered else None
+            return self._file(row, [(replace(song, seconds=0), way) for song, way in ordered], missing, added) if ordered else None
 
         return order
 
@@ -550,7 +571,7 @@ class Playlists:
         for phone, folder in (sender.phones() if songs else {}).items():
             shelf = sender.one(folder, name, songs, row["title"])
             if shelf:
-                found.append({"phone": phone, **{key: shelf[key] for key in ("to", "new", "count", "there", "cloud", "late", "becomes", "words")}, "order": bool(shelf["order"])})
+                found.append({"phone": phone, **{key: shelf[key] for key in ("to", "new", "count", "there", "cloud", "late", "becomes", "words", "cover")}, "order": bool(shelf["order"])})
         return {"known": bool(self._state.collection.phones()), "songs": len(songs), "phones": found}
 
     def to_phone(self, list_id: str, phone: str) -> None:

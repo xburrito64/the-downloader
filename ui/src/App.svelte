@@ -1,6 +1,6 @@
 <script>
   import { onMount } from "svelte";
-  import { windowApi } from "./lib/api.js";
+  import { api, windowApi } from "./lib/api.js";
   import mascot from "./art/mascot.png";
   import { clock, day, HOLDS } from "./lib/format.js";
   import { activeCount, app, countPhone, countPutAway, failedCount, newSongs, start } from "./lib/state.svelte.js";
@@ -164,10 +164,14 @@
     const rest = () => document.documentElement.classList.toggle("resting", document.hidden || !document.hasFocus());
     rest();
     for (const name of ["focus", "blur"]) window.addEventListener(name, rest);
+    // Back in the app: something may have changed on Spotify meanwhile. The engine says when it is too soon.
+    const freshen = () => api.playlistsFreshen().catch(() => {});
+    window.addEventListener("focus", freshen);
     document.addEventListener("visibilitychange", rest);
     return () => {
       window.removeEventListener("pywebviewready", ready);
       for (const name of ["focus", "blur"]) window.removeEventListener(name, rest);
+      window.removeEventListener("focus", freshen);
       document.removeEventListener("visibilitychange", rest);
     };
   });

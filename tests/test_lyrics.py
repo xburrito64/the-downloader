@@ -238,6 +238,34 @@ class OnThePhone(PhoneCase):
         shelf = sender.missing(self.phone)[0]
         self.assertEqual((shelf["count"], shelf["words"]), (0, 0))
 
+    def test_the_cover_goes_along_if_wanted(self):
+        self.save(self.music / "Jammies [Nov 2026]", 1)
+        self.save(self.music / "Calm", 2)
+        self.save(self.phone / "Calm", 2)
+        here, there = self.music / "Jammies [Nov 2026]" / "folder.jpg", self.phone / "Jammies [Nov 2026]" / "folder.jpg"
+        here.write_bytes(b"one")
+        (self.music / "Calm" / "folder.jpg").write_bytes(b"from the app")
+        (self.phone / "Calm" / "folder.jpg").write_bytes(b"the owner's")
+        sender = self.sender()
+        cover = lambda: {shelf["title"]: shelf["cover"] for shelf in sender.missing(self.phone)}
+        self.assertEqual(cover(), {"Jammies [Nov 2026]": False, "Calm": False})
+        sender.covers = lambda: True
+        self.assertEqual(cover(), {"Jammies [Nov 2026]": True, "Calm": False})
+        now = self.send(sender, "Jammies [Nov 2026]", "Calm")
+        self.assertEqual((now["sent"], now["covers"], there.read_bytes()), (1, 1, b"one"))
+        self.assertEqual((self.phone / "Calm" / "folder.jpg").read_bytes(), b"the owner's")
+        self.assertFalse(any(cover().values()))
+        # Another cover, in a folder that has another month since: the same file is written over.
+        os.rename(here.parent, self.music / "Jammies [Dec 2026]")
+        (self.music / "Jammies [Dec 2026]" / "folder.jpg").write_bytes(b"2")
+        now = self.send(sender, "Jammies [Dec 2026]")
+        there = self.phone / "Jammies [Dec 2026]" / "folder.jpg"
+        self.assertEqual((now["sent"], now["covers"], there.read_bytes(), len(now["renamed"])), (0, 1, b"2", 1))
+        self.assertFalse(any(cover().values()))
+        there.write_bytes(b"put there by hand")
+        (self.music / "Jammies [Dec 2026]" / "folder.jpg").write_bytes(b"three")
+        self.assertFalse(any(cover().values()))
+
     def test_only_the_lyrics_are_new(self):
         self.save(self.music / "Jammies [Dec 2026]", 1)
         self.save(self.phone / "Jammies [Dec 2026]", 1)

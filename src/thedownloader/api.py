@@ -159,6 +159,7 @@ class AppState:
         self.presents = Presents(self, self.hub.publish)
         self.lyrics = Lyrics(self, self.hub.publish)
         self.to_phone.lyrics = lambda: self.settings.lyrics
+        self.to_phone.covers = lambda: self.settings.folder_covers and self.settings.phone_covers
         self.hearing = Hearing(lambda: self.provider("youtube"), self.hub.publish)
         self.mechanic = None  # keeps the engine new; missing in most tests
         self._resolved: OrderedDict[int, tuple[str, Resolved]] = OrderedDict()
@@ -580,8 +581,9 @@ def create_app(state: AppState) -> Starlette:
     def playlist_details(request: Request, _body: dict):
         return state.playlists.details(request.query_params.get("id", ""))
 
-    def playlists_look(_request: Request, _body: dict):
-        return {"started": state.playlists.look()}
+    def playlists_look(_request: Request, body: dict):
+        """quiet: nobody asked for it, so only when the last look is a while ago."""
+        return {"started": state.playlists.freshen() if body.get("quiet") else state.playlists.look()}
 
     def playlists_get(_request: Request, body: dict):
         """Queue what is new in some playlists. "songs" names some of one playlist's songs."""
@@ -761,7 +763,7 @@ def create_app(state: AppState) -> Starlette:
         name = wanted if wanted in phones else next(iter(phones), "")
         shelves = state.to_phone.missing(phones[name]) if name else []
         return {"phones": list(phones), "phone": name, "now": state.to_phone.now,
-                "shelves": [{key: shelf[key] for key in ("title", "to", "new", "count", "there", "cloud", "late", "becomes", "order", "words")} for shelf in shelves],
+                "shelves": [{key: shelf[key] for key in ("title", "to", "new", "count", "there", "cloud", "late", "becomes", "order", "words", "cover")} for shelf in shelves],
                 # Folders the phone does not have are most likely not wanted there, so they do not count as waiting.
                 "count": sum(shelf["count"] for shelf in shelves if not shelf["new"]),
                 "late": sum(shelf["late"] for shelf in shelves)}
@@ -1012,7 +1014,7 @@ def create_app(state: AppState) -> Starlette:
         route("/api/present/open", "POST", present_open, with_body=True),
         route("/api/presents", "GET", presents_given),
         route("/api/playlists/phone", "POST", playlist_to_phone, with_body=True),
-        route("/api/playlists/look", "POST", playlists_look),
+        route("/api/playlists/look", "POST", playlists_look, with_body=True),
         route("/api/playlists/get", "POST", playlists_get, with_body=True),
         route("/api/playlists/hang", "POST", playlists_hang, with_body=True),
         route("/api/song-lists/read", "POST", read_list, with_body=True, most=_MAX_LIST_BYTES),

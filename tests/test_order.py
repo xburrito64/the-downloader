@@ -116,6 +116,16 @@ class Order(_Living):
             now = send()
         self.assertEqual((now["sent"], now["listed"], now["problem"], shelf()["order"]), (1, 1, "", False))
         self.assertEqual((sorted(path.name for path in there.parent.glob("*.m3u")), entries(there.with_name("Jam 2.m3u"))), (["Jam 2.m3u"], files(3, 1, 2)))
+        # A song that is on Spotify but not here: the PC's file names it, and it goes along the next time something does.
+        self.spotify.lists[jam[8:]] |= {"numbers": (3, 9, 1, 2), "version": "2b"}
+        self.look()
+        self.assertFalse(shelf()["order"])
+        self.assertNotIn(b"MISSING", there.with_name("Jam 2.m3u").read_bytes())
+        self.at_home(jam, self.put("Jam [Nov 2026]", 4))
+        self.assertEqual((send()["sent"], send()["listed"]), (1, 0))
+        self.assertRegex(there.with_name("Jam 2.m3u").read_text("utf-8"), r"Song 3.opus\n#THE-DOWNLOADER-MISSING:\d+,\w*,Someone - Song 9\n")
+        os.remove(self.music / "Jam [Nov 2026]" / "Someone - Song 4.opus")
+        os.remove(phone / "Jam [Nov 2026]" / "Someone - Song 4.opus")
         # From the lantern too, and a phone that refuses is not asked again and again.
         self.spotify.lists[jam[8:]] |= {"numbers": (1, 2, 3), "version": "3"}
         self.look()
@@ -124,7 +134,7 @@ class Order(_Living):
         with mock.patch.object(orderfiles, "save_on_phone", side_effect=OSError):
             self.assertEqual(send()["listed"], 0)
         self.assertFalse(one()["order"])
-        self.assertEqual(entries(there.with_name("Jam 2.m3u")), files(3, 1, 2))
+        self.assertEqual(entries(there.with_name("Jam 2.m3u")), files(3, 1, 2, 4))
 
 
 class Files(unittest.TestCase):
@@ -144,10 +154,16 @@ class Files(unittest.TestCase):
     def test_what_is_in_it(self):
         data = orderfiles.make("Two\nlines", "spotify:x", [("a\\#1.opus", 61, "A - 1"), ("#2.opus", 0, "夜\n- 2"), ("ヨルシカ.opus", 5, "C")])
         self.assertEqual(data.decode(), "#EXTM3U\n#THE-DOWNLOADER:spotify:x\n#PLAYLIST:Two lines\n#EXTINF:61,A - 1\na/#1.opus\n"
-                                        "#EXTINF:-1,夜 - 2\n./#2.opus\n#EXTINF:5,C\nヨルシカ.opus\n")
+                                        "#EXTINF:-1,夜 - 2\n./#2.opus\n#EXTINF:5,C\nヨルシカ.opus\n#THE-DOWNLOADER-END\n")
         # Whatever a name or an ID holds, it never becomes a line of its own.
         data = orderfiles.make("a\n\\\\x\\1", "id\r\n\\\\x\\2", [("a.opus", 1, "b\n\\\\x\\3"), ("c\n\\\\x\\4.opus", 1, "c")])
         self.assertEqual([line for line in data.decode().splitlines() if not line.startswith("#")], ["a.opus"])
+        # Songs that are missing, and days, for a player that knows these lines. Others read what they always read.
+        songs = [("a.opus", 1, "A"), ("b.opus", 2, "B")]
+        full = orderfiles.make("x", "spotify:x", songs, [(0, 9, "QZ1", "Not, here\nx"), (2, 0, "", "Last"), (2, 3, "", "Very last")], {"b.opus": "2026-11-03"})
+        self.assertEqual(full.decode().splitlines()[3:], ["#THE-DOWNLOADER-MISSING:9,QZ1,Not, here x", "#EXTINF:1,A", "a.opus", "#THE-DOWNLOADER-ADDED:2026-11-03",
+                                                          "#EXTINF:2,B", "b.opus", "#THE-DOWNLOADER-MISSING:-1,,Last", "#THE-DOWNLOADER-MISSING:3,,Very last", "#THE-DOWNLOADER-END"])
+        self.assertEqual(orderfiles.order_of(full), orderfiles.order_of(orderfiles.make("x", "spotify:x", songs)))
         data = orderfiles.make("x", "spotify:x", [])
         self.assertEqual((orderfiles.whose(data), orderfiles.whose(b"#EXTM3U\nx.mp3\n"), orderfiles.whose(b"\xff\xfe\x00")), ("spotify:x", "", ""))
 

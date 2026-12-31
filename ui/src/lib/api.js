@@ -61,6 +61,7 @@ export const api = {
   playlists: () => call("GET", "/api/playlists"),
   playlist: (id) => call("GET", `/api/playlists/one?id=${encodeURIComponent(id)}`),
   playlistsLook: () => call("POST", "/api/playlists/look"),
+  playlistsFreshen: () => call("POST", "/api/playlists/look", { quiet: true }),
   playlistsGet: (ids, songs) => call("POST", "/api/playlists/get", { ids, songs }),
   playlistsHang: (id, up) => call("POST", "/api/playlists/hang", { id, up }),
   playlistPlay: (id) => call("POST", "/api/playlists/play", { id }),

@@ -1874,6 +1874,20 @@ Wrapped presents lie under the lantern tree until their folder is moved away.
 - **They go along** with Put away, back again, and to the phone, also for songs that are there already. The songs go first. Presents get none: they are given to others.
 - **What the collection is told:** title, artist and length of a song. Nothing about whose it is.
 
-**Covers.** With the second switch, each playlist's cover lies in its folder as `folder.jpg`. Windows shows it looking out of the folder. A new cover on Spotify replaces the one the app saved. A folder with a picture of the owner's own is left alone. Covers don't go to the phone, where they could turn up between the photos.
+**Covers.** With the second switch, each playlist's cover lies in its folder as `folder.jpg`. Windows shows it looking out of the folder. A new cover on Spotify replaces the one the app saved. A folder with a picture of the owner's own is left alone. They go to the phone too if the owner picks that, see the next part.
 
 **What was tested.** Ten real songs with the real collection: eight have words that light up, one is an instrumental, one was made up. Everything else with pretend songs and a pretend phone, 2,011 of them. What Windows shows on a folder was asked from Windows itself. Not tested: words without times in them, and other letters than ours, on the real phone.
+
+### Dec 31, 2026: Covers on the phone, and a number that was behind
+
+**The lantern said 1, the playlist said "all there".** A song had been taken out of the playlist on Spotify. Opening the playlist read it anew, but the lantern was not told. Now it is, at once. The app also looks at Spotify again when the owner comes back to its window or opens the playlists, at most once a minute, and after trouble only every ten minutes. Before, it only looked when it was opened.
+
+**Covers on the phone.** The switch has three places: on this PC, on the phone too, off. The cover goes along after the songs, as `folder.jpg`. A new cover is written over the old one, because nothing can be deleted there. A picture the app did not put there is left alone. Android should leave a picture with exactly this name out of the Gallery; whether a Samsung does is not known yet.
+
+**For the owner's own music player,** which is being planned as a separate app, the format was agreed on:
+
+- `folder.jpg`, `.lrc` with the song's name, and the `.m3u` with the playlist's ID and real name.
+- The `.m3u` now also has lines that other players skip: `#THE-DOWNLOADER-MISSING:<seconds or -1>,<ISRC>,<Artist - Title>` where a song of the playlist has no file in that folder, `#THE-DOWNLOADER-ADDED:<day>` before a song's path, and `#THE-DOWNLOADER-END` as the last line, so a half file can be told from a whole one. Songs the owner left out on purpose are not named.
+- For the phone only the order counts as a change. Otherwise every new song on Spotify would ask for the file to be sent again.
+
+**What was tested.** With pretend songs and a pretend phone. Not tested: covers on the real phone, and Samsung Music's import with the new lines.

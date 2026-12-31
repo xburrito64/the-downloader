@@ -47,6 +47,7 @@ class Settings:
     playlist_files: bool = False  # an .m3u in each playlist's folder, with its order
     keep_song_lists: bool = False
     folder_covers: bool = False  # each playlist's cover as folder.jpg in its folder
+    phone_covers: bool = False  # and on the phone too; only together with folder_covers
     lyrics: bool = False  # an .lrc beside each song, see lyrics.py
 
     # Optional YouTube login for videos YouTube only gives to signed-in accounts (age-restricted ones).

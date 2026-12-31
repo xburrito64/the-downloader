@@ -32,6 +32,7 @@ from .lyrics import beside
 from .putaway import NoMusicFolder, month_of, without_month
 
 WORDS = "words"  # instead of a place: not a song, but the lyrics of one
+PICTURE = "folder.jpg"  # a playlist's cover in its folder; Windows and most players look for this name
 AT_ONCE = 3  # songs that are handed over but have not arrived yet
 PATIENCE = 60.0  # seconds without any song arriving before the phone counts as away
 _LOOK = 0.25
@@ -58,15 +59,17 @@ class ToPhone:
         self._ordered: list[tuple[Path, str]] = []  # folders on the phone that get a playlist file, with their name here
         self.orders = lambda: lambda folder, songs: None  # makes playlist files; set by playlists.py
         self.lyrics: Callable[[], bool] = lambda: False  # whether lyrics go along; set by the app
+        self._covers: list[tuple[Path, Path]] = []  # folders on the phone that get a cover, with the picture here
+        self.covers: Callable[[], bool] = lambda: False  # whether covers go along; set by the app
         self._asked: set[str] = set()  # every file of this round, so nothing is sent twice
         self._open = False  # the round still takes more
         self._saying = threading.RLock()
         self._refused: set[str] = set()  # folders whose name the phone did not let the app change: not tried again
         # state: "" (nothing was sent yet), "sending" or "done". late: handed over, but not arrived.
         # renamed: folders that got a new month, {"was", "is"}. kept: those that should have, but could not.
-        # listed: how many playlist files were written. words: how many lyrics have arrived, of how many. folders: how far each folder on the phone is, {name: [arrived, all]}.
+        # listed: how many playlist files were written. covers: how many covers. words: how many lyrics have arrived, of how many. folders: how far each folder on the phone is, {name: [arrived, all]}.
         self.now = {"state": "", "phone": "", "sent": 0, "total": 0, "title": "", "late": 0, "problem": "", "stayed": [],
-                    "renamed": [], "kept": [], "listed": 0, "words": [0, 0], "folders": {}}
+                    "renamed": [], "kept": [], "listed": 0, "covers": 0, "words": [0, 0], "folders": {}}
 
     # ---- looking -------------------------------------------------------------
 
@@ -76,13 +79,14 @@ class ToPhone:
 
     def missing(self, phone: Path) -> list[dict]:
         """The playlist folders of the music folder, and what of each is not on the phone:
-        {"title", "to", "new", "files", "count", "there", "cloud", "late", "becomes", "order", "lyrics", "words"}.
+        {"title", "to", "new", "files", "count", "there", "cloud", "late", "becomes", "order", "lyrics", "words", "cover"}.
 
         new: the phone has no folder for it yet. cloud: how many have to come out of the cloud first.
         late: how many were handed over but have not arrived; Windows still has them.
         becomes: the name the folder gets on the phone, "" when it keeps the one it has.
         order: its playlist file is missing there, or is not up to date.
         lyrics: those that are beside songs here, but not there; words is how many.
+        cover: its cover is missing there, or is another one.
         A folder is the same one when only the month in its name differs."""
         music = self._collection.music
         if music is None or not music.is_dir():
@@ -146,7 +150,10 @@ class ToPhone:
         older = bool(here and that and that < here) and not late and str(phone / to) not in self._refused
         then = _inside(phone / to, on_phone.get(to, []), numbers) + [(song, os.path.relpath(new, phone / to)) for song, new in files]
         file = order(title, then) if str(phone / to / "*") not in self._refused else None
-        return {"title": title, "to": to, "new": not same, "order": bool(file) and not self._has(phone / to, file), "files": files, "count": len(files),
+        cover = self._cover_here(songs) if self.covers() else None
+        if cover and (str(phone / to / PICTURE) in self._refused or self._has_cover(phone / to, cover)):
+            cover = None
+        return {"title": title, "to": to, "new": not same, "cover": bool(cover), "picture": cover, "filed": bool(file), "order": bool(file) and not self._has(phone / to, file), "files": files, "count": len(files),
                 "there": len(mine) - len(files), "cloud": sum(song.cloud for song, _new in files),
                 "late": late, "becomes": title if older else "", "lyrics": lyrics, "words": len(lyrics)}
 
@@ -158,19 +165,23 @@ class ToPhone:
         return f"on phone {folder.parents[2].name}: {list_id}"
 
     def _has(self, folder: Path, file: tuple[str, bytes, str]) -> bool:
-        """Whether the phone has this playlist file. What is in it is remembered, not read from the phone."""
+        """Whether the phone has this playlist file. What is in it is remembered, not read from the phone. Only the
+        order counts: a song that is new on Spotify and not here yet is no reason to send the file again."""
         name, data, list_id = file
         noted = self._collection.store.note(self._note_of(folder, list_id))
-        return noted == f"{hashlib.sha1(data).hexdigest()} {name}" and (folder / name).exists()
+        return noted == f"{hashlib.sha1(orderfiles.order_of(data)).hexdigest()} {name}" and (folder / name).exists()
 
     def _put_order(self, folder: Path, title: str, order: Callable) -> None:
         """Write a folder's playlist file, with the songs that are really there."""
         there = _list(folder, "phone")
         file = order(title, _inside(folder, there.values(), self._numbers())) if there else None
-        if file is None or self._has(folder, file):
+        if file is None:
             return
         name, data, list_id = file
-        note = self._note_of(folder, list_id)
+        note, whole = self._note_of(folder, list_id), hashlib.sha1(data).hexdigest()
+        known = self._has(folder, file)
+        if known and self._collection.store.note(f"whole {note}") == whole:
+            return
         try:
             done = orderfiles.save_on_phone(folder / name, data, list_id, self._collection.store.note(note).partition(" ")[2])
         except OSError:
@@ -178,8 +189,50 @@ class ToPhone:
         if not done:  # the phone does not allow it, or somebody else's file has that name
             self._refused.add(str(folder / "*"))
             return
-        self._collection.store.set_note(note, f"{hashlib.sha1(data).hexdigest()} {name}")
-        self._say(listed=self.now["listed"] + 1)
+        self._collection.store.set_note(note, f"{hashlib.sha1(orderfiles.order_of(data)).hexdigest()} {name}")
+        self._collection.store.set_note(f"whole {note}", whole)
+        if not known:
+            self._say(listed=self.now["listed"] + 1)
+
+    @staticmethod
+    def _cover_here(songs: list[tuple[Song, str]]) -> Path | None:
+        """The cover in the folder on this PC that the songs are in."""
+        folders = dict.fromkeys(song.path[:-len(inside)] for song, inside in songs)
+        return next((Path(folder) / PICTURE for folder in folders if (Path(folder) / PICTURE).is_file()), None)
+
+    @staticmethod
+    def _cover_note(folder: Path) -> str:
+        return f"cover on phone {folder.parents[2].name}: {_key(without_month(folder.name))}"
+
+    @staticmethod
+    def _mark(cover: Path) -> str:
+        """Tells one cover from another without opening it: it may be only in the cloud."""
+        about = cover.stat()
+        return f"{about.st_size} {about.st_mtime_ns}"
+
+    def _has_cover(self, folder: Path, cover: Path) -> bool:
+        """Whether nothing is to do: the phone has this cover, or a picture of somebody else's."""
+        try:
+            size, mark = (folder / PICTURE).stat().st_size, self._mark(cover)
+        except OSError:
+            return False
+        noted = self._collection.store.note(self._cover_note(folder))
+        return noted == mark or str(size) != noted.partition(" ")[0]
+
+    def _put_cover(self, folder: Path, cover: Path) -> None:
+        """Put a cover into a folder on the phone. One from the app that is there is written over."""
+        try:
+            if self._has_cover(folder, cover):
+                return
+            data, mark = cover.read_bytes(), self._mark(cover)
+            with open(folder / PICTURE, "r+b" if (folder / PICTURE).exists() else "xb") as file:
+                file.write(data)
+                file.truncate()
+        except OSError:
+            self._refused.add(str(folder / PICTURE))
+            return
+        self._collection.store.set_note(self._cover_note(folder), mark)
+        self._say(covers=self.now["covers"] + 1)
 
     # ---- sending -------------------------------------------------------------
 
@@ -211,18 +264,21 @@ class ToPhone:
             shelves = find(folder)
             files = [pair for kind in ("files", "lyrics") for shelf in shelves for pair in shelf[kind] if os.path.normcase(pair[1]) not in self._asked]
             names = [(folder / shelf["to"], folder / shelf["becomes"], bool(shelf["files"])) for shelf in shelves if shelf["becomes"]]
-            ordered = [(folder / shelf["to"], shelf["title"]) for shelf in shelves if shelf["order"]]
+            ordered = [(folder / shelf["to"], shelf["title"]) for shelf in shelves if shelf["order"] or shelf["filed"] and (shelf["files"] or shelf["lyrics"] or shelf["cover"])]
+            covers = [(folder / shelf["to"], shelf["picture"]) for shelf in shelves if shelf["cover"]]
             self._asked |= {os.path.normcase(new) for _song, new in files}
             if more:
                 self._files = sorted(self._files + files, key=lambda pair: pair[0].place == WORDS)  # the songs first
                 self._names += [name for name in names if name not in self._names]
                 self._ordered += [one for one in ordered if one not in self._ordered]
+                self._covers += [one for one in covers if one not in self._covers]
                 self._say(more=files)
                 return
             self._root, self._files, self._names, self._ordered, self._open = folder, files, names, ordered, True
+            self._covers = covers
             self._stop.clear()
             self._say(state="sending", phone=phone, sent=0, total=0, title="", late=0, problem="", stayed=[],
-                      renamed=[], kept=[], listed=0, words=[0, 0], folders={}, more=files)
+                      renamed=[], kept=[], listed=0, covers=0, words=[0, 0], folders={}, more=files)
             self._thread = threading.Thread(target=self._send, name="to-phone", daemon=True)
             self._thread.start()
 
@@ -302,6 +358,8 @@ class ToPhone:
                 order = self.orders() if self._ordered else None
                 for where, title in self._ordered:
                     self._put_order(where, title, order)
+                for where, cover in self._covers:
+                    self._put_cover(where, cover)
                 for was, now, waited in self._names:
                     if not waited or any(_is_in(path, was) for path in handed):  # nothing new in it, no new month
                         self._rename(was, now)
