@@ -170,6 +170,16 @@
           <span class="hint">Own folder puts a playlist called Jammies into Spotify\Jammies. Single songs and videos stay loose.</span>
         </span>
       </div>
+      <div class="field">
+        <span>Playlist file in each playlist's folder</span>
+        <span class="line wrap">
+          <span class="seg" role="group" aria-label="Playlist file in each playlist's folder">
+            <button aria-pressed={app.settings.playlist_files} onclick={() => set("playlist_files", true)}>In each folder</button>
+            <button aria-pressed={!app.settings.playlist_files} onclick={() => set("playlist_files", false)}>Off</button>
+          </span>
+          <span class="hint">A small .m3u file that tells other players the order the songs have on Spotify. It also goes along to the phone. There, Samsung Music takes it over with Settings, Manage playlists, Import playlists.</span>
+        </span>
+      </div>
     </section>
 
     <section>

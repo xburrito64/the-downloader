@@ -1779,3 +1779,25 @@ Wanted by the owner after the first try: open a playlist, click **Put on my phon
 **What was tested.** 164 checks. A pretend Spotify with 142 playlists and 16,707 songs, including one that stops answering halfway. Three real songs from a plain list and from the search, downloaded without any Spotify login: right recording, album and cover. At rest the page is as light as before.
 
 **First real use:** the owner saved 155 playlists with 9,929 songs. The chest said that one more could not be read. It was a playlist whose three songs were all removed from Spotify, names included, so there was nothing to save. That is no failure, and the chest now says it that way instead of offering to try again. With that, stage 5 is in the app.
+
+### Dec 31, 2026: Listening in the right order
+
+**The wish.** A folder of files has no order but the alphabet. The songs should play the way they are in the playlist.
+
+**What was tried first, on the real PC.** The plan was only a playlist file in each folder. Windows' own Media Player reads such a file, names in any script included, and then refuses every song in it: it may only open files from Windows' own Music folder, and the music is somewhere else. So a playlist file alone would have been useless there. Songs that are handed to it directly play at once, and in the given order. That was tried with 150.
+
+**What was built**
+
+- **Play** on each lantern. It plays what is on this PC of the playlist, in its order, in the program that Windows opens songs with. Store apps get the songs themselves, ordinary programs such as VLC get a playlist file from the app's own folder (`player.py`). A few notes rise out of the lantern.
+- **A playlist file in each playlist's folder** (`.m3u`), off until it is switched on in Settings. It is kept up to date whenever something changes: songs, their order, the playlist's name.
+- **It goes along to the phone**, also into folders whose songs are all there already. Samsung Music can import it.
+
+**Decisions**
+
+- **The file names the songs next to it** and not where the folder is. So it survives the month in the folder's name, and is right on the phone too.
+- **What else is in the folder comes at the end.** It was put there on purpose. Songs that left the playlist are not in the file; the songs themselves stay.
+- **The app only changes files it wrote.** They carry a line with the playlist's ID. Somebody's own `.m3u` is left alone.
+- **On the phone nothing is deleted for it.** What is in the file changes, and a new name is given to the same file.
+- **No lyrics.** Spotify's rules name them as something not to combine with its data.
+
+**What was tested.** 169 checks, five of them new. Media Player and VLC for real, with silent songs. The phone only as a pretend one: whether Samsung Music finds the file, and whether the real phone lets the app change it later, is for the try-out to show.

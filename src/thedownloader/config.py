@@ -44,6 +44,7 @@ class Settings:
 
     spotify_client_id: str = ""
     # Keep a song list of every playlist, and bring it up to date whenever the app looks for new songs (songlists.py)
+    playlist_files: bool = False  # an .m3u in each playlist's folder, with its order
     keep_song_lists: bool = False
 
     # Optional YouTube login for videos YouTube only gives to signed-in accounts (age-restricted ones).

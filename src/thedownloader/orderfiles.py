@@ -1,0 +1,72 @@
+"""Playlist files: a small .m3u in a playlist's folder, so that players know the order the songs have on Spotify.
+
+It names the songs next to it, without the folder's own name. So it stays right when the folder is renamed, moved
+or copied, and is the same on the PC and on the phone.
+
+The app only ever changes files it wrote itself: they carry a line with the playlist's ID.
+"""
+
+import os
+from pathlib import Path
+
+ENDING = ".m3u"
+_MARK = "#THE-DOWNLOADER:"  # players skip every line that begins with #
+
+
+def _line(text: str) -> str:
+    return " ".join(text.split())
+
+
+def make(title: str, list_id: str, songs: list[tuple[str, int, str]]) -> bytes:
+    """songs: for each its path inside the folder (or a whole one), its length in seconds, and what it is called."""
+    lines = ["#EXTM3U", f"{_MARK}{list_id}", f"#PLAYLIST:{_line(title)}"]
+    for path, seconds, name in songs:
+        path = path if os.path.isabs(path) else path.replace("\\", "/")
+        lines += [f"#EXTINF:{seconds or -1},{_line(name)}", f"./{path}" if path.startswith("#") else path]
+    return ("\n".join(lines) + "\n").encode("utf-8", "replace")
+
+
+def whose(data: bytes) -> str:
+    """The ID of the playlist a file was written for, "" when the app did not write it."""
+    for line in data[:4000].decode("utf-8", "replace").splitlines()[:5]:
+        if line.startswith(_MARK):
+            return line[len(_MARK):].strip()
+    return ""
+
+
+def save(path: Path, data: bytes, list_id: str) -> bool:
+    """Write a playlist's file in its folder on this PC. False when nothing had to be done, or when a file of
+    somebody else has that name. One the app wrote under the playlist's earlier name takes the new one."""
+    if not path.exists():
+        for other in path.parent.glob(f"*{ENDING}"):
+            if whose(other.read_bytes()) == list_id:
+                os.rename(other, path)
+                break
+    if path.exists():
+        there = path.read_bytes()
+        if there == data or whose(there) != list_id:
+            return False
+    half = path.with_name(path.name + ".part")
+    half.write_bytes(data)
+    os.replace(half, path)  # whole or not at all
+    return True
+
+
+def save_on_phone(path: Path, data: bytes, list_id: str, before: str = "") -> bool:
+    """The same on the phone, where nothing can be deleted, and so nothing can be replaced by another file either:
+    what is in the file changes instead. before: the name it had there the last time."""
+    if before and before != path.name and not path.exists() and path.with_name(before).exists():
+        os.rename(path.with_name(before), path)
+    if not path.exists():
+        with open(path, "xb") as file:
+            file.write(data)
+        return True
+    with open(path, "r+b") as file:
+        there = file.read()
+        if whose(there) != list_id:
+            return False
+        if there != data:
+            file.seek(0)
+            file.write(data)
+            file.truncate()
+    return True

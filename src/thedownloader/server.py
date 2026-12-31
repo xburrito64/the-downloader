@@ -4,7 +4,7 @@ import secrets
 import socket
 from pathlib import Path
 
-from . import collection, config, covers, engine, mechanic, startup
+from . import collection, config, covers, engine, mechanic, player, startup
 from .api import AppState, create_app
 from .store import Store
 
@@ -27,6 +27,7 @@ def build_state(token: str | None = None) -> AppState:
     state = AppState(settings, Store(), providers, token or secrets.token_urlsafe(32),
                      ffmpeg_path=ffmpeg, ui_dir=ui_dir())
     state.collection.phones = collection.phone_folders
+    state.playlists.player = player.play
     state.use_mechanic(mechanic.Mechanic(settings, deno, state.hub.publish))
     return state
 

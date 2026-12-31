@@ -2,6 +2,7 @@
   // One lantern up close, with what is new in its playlist beside it.
   import { onMount } from "svelte";
   import Cover from "./Cover.svelte";
+  import PlayIt from "./PlayIt.svelte";
   import PutOnPhone from "./PutOnPhone.svelte";
   import { heart, lantern } from "./lanternArt.js";
   import { api } from "./api.js";
@@ -144,6 +145,8 @@
     {:else if card}
       <h2>{card.title}</h2>
       <p class="meta">{from}{one?.locked || !one && card.liked && !card.total ? "" : ", "}{one?.locked || !one && card.liked && !card.total ? "" : cold ? (card.total ? `${plural(card.total, "song")}, not on this PC yet` : "empty") : one ? `${plural(one.have, "song")} here` : ""}</p>
+
+      {#if card.up && one?.playable}<PlayIt {id} lantern={() => swing} />{/if}
 
       {#if problem}
         <p class="problem" role="alert">{problem}</p>

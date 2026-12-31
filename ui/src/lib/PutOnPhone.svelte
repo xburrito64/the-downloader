@@ -29,7 +29,7 @@
   const elsewhere = $derived(app.sending.state === "sending" && phone && app.sending.phone !== phone.phone);
   const quiet = $derived(Boolean(round && app.sending.state === "done" && app.sending.problem && (phone?.count || phone?.late)));
   const stayed = $derived(round && app.sending.state === "done" ? app.sending.stayed : []);
-  const whole = $derived(Boolean(phone && !phone.count && !phone.late && !phone.becomes && phone.there));
+  const whole = $derived(Boolean(phone && !phone.count && !phone.late && !phone.becomes && !phone.order && phone.there));
   const face = $derived(sending ? "awake" : !phone || quiet ? "shut" : whole ? "glad" : "awake");
   const level = $derived.by(() => {
     if (sending) return Math.round(13 * sending[0] / sending[1]);
@@ -95,10 +95,11 @@
           </span>
         {/if}
         {#if quiet}<b>Your phone went quiet</b>{/if}
-        {#if phone.count || phone.becomes}
-          <button class="key" disabled={busy || elsewhere} onclick={send}>{busy ? "Starting" : !phone.count ? "Update the month" : quiet ? "Send the rest" : "Put on my phone"}</button>
+        {#if phone.count || phone.becomes || phone.order}
+          <button class="key" disabled={busy || elsewhere} onclick={send}>{busy ? "Starting" : !phone.count ? (phone.becomes ? "Update the month" : "Send the playlist file") : quiet ? "Send the rest" : "Put on my phone"}</button>
           <small>
-            {#if !phone.count}{phone.to} becomes {phone.becomes.slice(phone.becomes.lastIndexOf("["))}.
+            {#if !phone.count && !phone.becomes}The songs are there. The file tells the phone their order.
+            {:else if !phone.count}{phone.to} becomes {phone.becomes.slice(phone.becomes.lastIndexOf("["))}.
             {:else if phone.new}{plural(phone.count, "song")}, into a new folder: <em>{phone.to}</em>
             {:else}{phone.there ? `${phone.count} more ${phone.count === 1 ? "song" : "songs"}` : plural(phone.count, "song")}, into <em>{phone.to}</em>{/if}
             {#if phone.cloud}<br>{phone.cloud === phone.count ? "They come" : `${phone.cloud} of them ${phone.cloud === 1 ? "comes" : "come"}`} out of the cloud first, so it takes longer.{/if}
@@ -106,8 +107,9 @@
         {:else if whole}
           <b>On your phone</b>
           <small>{phone.there === 1 ? "The song is" : `All ${phone.there} songs are`} in <em>{phone.to}</em></small>
+          {#if mine && app.sending.listed}<small>Its playlist file too. In Samsung Music: Settings, Manage playlists, Import playlists.</small>{/if}
         {/if}
-        {#if phone.late && !phone.count && !phone.becomes}
+        {#if phone.late && !phone.count && !phone.becomes && !phone.order}
           <b>Almost there</b>
           <small>{plural(phone.late, "song")} {phone.late === 1 ? "is" : "are"} still on the way. Turn the phone's screen on if it takes long.</small>
           <button class="link" disabled={looking} onclick={look}>{looking ? "Looking" : "Look again"}</button>

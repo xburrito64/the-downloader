@@ -15,11 +15,11 @@ import json
 import os
 import threading
 import time
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from pathlib import Path
 
-from . import naming, songlists, spotify_auth
-from .collection import Song, _key, is_folder_of
+from . import naming, orderfiles, paths, songlists, spotify_auth
+from .collection import Song, _Index, _key, is_folder_of
 from .providers.base import Item, ProviderError, Resolved
 from .providers.spotify import LIKED
 from .putaway import without_month
@@ -28,6 +28,11 @@ LOOK_AGAIN_AFTER = 30 * 60  # seconds: opening the app again soon after does not
 _START_DELAY = 4.0  # the window opens first
 _PAUSE = 0.12  # between two playlists, to be easy on Spotify
 _CALM = 0.4  # the same while all of them are read
+
+
+class NothingToPlay(Exception):
+    def __init__(self) -> None:
+        super().__init__("There are no songs of this playlist on this PC yet.")
 
 
 class NoSuchList(Exception):
@@ -43,6 +48,11 @@ class Playlists:
         self._looker: threading.Thread | None = None
         self.problem = ""  # why the last look did not work, written for the user
         self.start_delay, self.pause, self.calm = _START_DELAY, _PAUSE, _CALM
+        self.player = None  # opens songs in the player; set by the app, so that no check ever makes a sound
+        self.write_delay = 1.5  # many songs can arrive in one moment
+        self._writer: threading.Thread | None = None
+        self._unwritten = False
+        state.to_phone.orders = self.orders
         # How keeping the song lists goes. busy: at it now, "done" of "total" playlists. missed: could not be read.
         # hollow: names of those that were read, but every song in them is gone from Spotify.
         self.keeping = {"busy": False, "done": 0, "total": 0, "songs": 0, "missed": 0, "hollow": [], "problem": "", "last": ""}
@@ -58,6 +68,8 @@ class Playlists:
         self._closing.set()
         if self._looker is not None and self._looker.is_alive():
             self._looker.join(3)
+        if self._writer is not None:
+            self._writer.join(3)
 
     @property
     def looking(self) -> bool:
@@ -113,6 +125,7 @@ class Playlists:
                     self.keeping = {**self.keeping, "busy": False, "last": ""}
                     self._tell_keeping()
             if not self._closing.is_set():
+                self.write_soon()
                 self._looker = None  # from here on it is over, also for whoever asks because of this event
                 self._tell(looking=False)
 
@@ -306,10 +319,131 @@ class Playlists:
         dates = [added[item.source_id] for item in groups["new"] if added.get(item.source_id)]
         up = self._on_tree()(row)
         return {**self.card(row, up), **{name: len(groups[name]) for name in ("have", "coming", "failed")}, "new": len(groups["new"]),
-                "locked": locked, "since": min(dates)[:10] if dates else "",
+                "playable": up and bool(self._files(row)[1]), "locked": locked, "since": min(dates)[:10] if dates else "",
                 "songs": [view(item) for item in latest(groups["new"])], "aside": [view(item) for item in latest(groups["aside"])],
                 "last": [view(item) for item in latest(groups["have"])[:5]], "next": [view(item) for item in groups["coming"][:6]],
                 "gone": sum(1 for song in row["gone"] if here(song)), "left_out": resolved.left_out}
+
+    # ---- the order of the songs ---------------------------------------------
+
+    def _in_order(self, row: dict, songs: list[tuple[Song, str]]) -> list[tuple[Song, str]]:
+        """Songs of a playlist's folder in the order of the playlist. Behind them what else is in the folder, because
+        it was put there on purpose; but not the songs that left the playlist."""
+        inside = {song.path: way for song, way in songs}
+        index, names = _Index(song for song, _way in songs), self._state.collection._names
+        used, taken, result = set(), set(), []
+
+        def find(item: Item) -> Song | None:
+            return next((song for song in index.find(item, names(item)) if song.path not in used), None)
+
+        def take(song: Song) -> None:
+            used.add(song.path)
+            taken.add(_key(os.path.splitext(inside[song.path])[0]))
+            result.append((song, inside[song.path]))
+
+        for item in {item.source_id: item for item in _items(row)}.values():
+            song = find(item)
+            if song:
+                take(song)
+        kind = "youtube" if row["provider"] == "youtube" else "spotify"
+        for entry in row["gone"]:
+            song = find(Item(kind, entry["id"], "", entry["title"], entry["artist"]))
+            if song:
+                used.add(song.path)
+        for song, way in sorted(songs, key=lambda pair: pair[1].casefold()):
+            if song.path not in used and _key(os.path.splitext(way)[0]) not in taken:  # not the same one from the other folder
+                take(song)
+        return result
+
+    @staticmethod
+    def _file(row: dict, songs: list[tuple[Song, str]]) -> tuple[str, bytes, str]:
+        """A playlist's file: its name, what is in it, and the playlist's ID."""
+        list_id = f"{row['provider']}:{row['source_id']}"
+        entries = [(way, song.seconds, os.path.splitext(os.path.basename(way))[0]) for song, way in songs]
+        return naming.safe_name(row["title"]) + orderfiles.ENDING, orderfiles.make(row["title"], list_id, entries), list_id
+
+    def _listed(self) -> list[dict]:
+        """The playlists whose songs are known. A loaded list only counts while Spotify does not have it itself."""
+        rows = [row for row in self._store.lists() if row["read_at"] and row["items"]]
+        live = {row["source_id"] for row in rows if row["provider"] == "spotify"}
+        return [row for row in rows if row["provider"] != "list" or row["source_id"] not in live]
+
+    def play(self, list_id: str) -> int:
+        """Play what is on this PC of a playlist, in its order. How many songs that are."""
+        row = self._row(list_id)
+        self._state.collection.refresh()
+        songs = [(song, song.path) for song, _way in self._in_order(row, self._files(row)[1]) if os.path.isfile(song.path)]
+        if not songs or self.player is None:
+            raise NothingToPlay()
+        name, data, _id = self._file(row, songs)
+        playlist = paths.data_dir() / "playing" / name
+        playlist.parent.mkdir(parents=True, exist_ok=True)
+        playlist.write_bytes(data)
+        self.player([Path(path) for _song, path in songs], playlist)
+        return len(songs)
+
+    def write_soon(self) -> None:
+        """Bring the playlist files up to date in a moment, in the background."""
+        if not self._state.settings.playlist_files or self._closing.is_set():
+            return
+        with self._lock:
+            self._unwritten = True
+            if self._writer is None or not self._writer.is_alive():
+                self._writer = threading.Thread(target=self._write, name="playlist-files", daemon=True)
+                self._writer.start()
+
+    def _write(self) -> None:
+        while not self._closing.wait(self.write_delay):
+            with self._lock:
+                if not self._unwritten:
+                    self._writer = None
+                    return
+                self._unwritten = False
+            self.write_files()
+
+    def write_files(self) -> int:
+        """Write the playlist file of each playlist that has a folder on this PC: in the music folder, or in the
+        download folder when there is no music folder. How many were written."""
+        state, collection = self._state, self._state.collection
+        on_tree, written = self._on_tree(), 0
+        for row in self._listed():
+            if not state.settings.playlist_files or self._closing.is_set():
+                break
+            if not on_tree(row):
+                continue
+            folder, place = state.folder_of(row["provider"], self._resolved(row))
+            where = "music"
+            if place is None and collection.music is None and state.settings.playlist_folders:
+                place, where = state.settings.output_path(row["provider"]) / folder, "downloads"
+            if place is None:
+                continue
+            songs = [(song, song.path[len(str(place)) + 1:]) for name, inside in collection.folders(where, place.parent).items()
+                     if name.casefold() == place.name.casefold() for song in inside]
+            if not songs:
+                continue
+            name, data, list_id = self._file(row, self._in_order(row, songs))
+            try:
+                written += orderfiles.save(place / name, data, list_id)
+            except OSError:
+                continue  # a player has it open, or the folder was renamed right now: the next time does it
+        return written
+
+    def orders(self):
+        """For the phone: a function that makes the playlist file for one folder with these songs, or None."""
+        rows = self._listed() if self._state.settings.playlist_files else []
+        homes = {}
+        for row in rows:
+            known = self._store.playlist(row["provider"], row["source_id"])
+            if known:
+                homes.setdefault(_key(without_month(os.path.basename(known["home"]) if known["home"] else known["folder"])), row)
+
+        def order(folder: str, songs: list[tuple[Song, str]]) -> tuple[str, bytes, str] | None:
+            row = homes.get(_key(without_month(folder))) or next((row for row in rows if is_folder_of(folder, row["title"])), None)
+            ordered = self._in_order(row, songs) if row else []
+            # Without the lengths: they are not always known there, and a file that differs only in them is not old.
+            return self._file(row, [(replace(song, seconds=0), way) for song, way in ordered]) if ordered else None
+
+        return order
 
     # ---- on the phone ------------------------------------------------------
 
@@ -342,7 +476,7 @@ class Playlists:
         for phone, folder in (sender.phones() if songs else {}).items():
             shelf = sender.one(folder, name, songs, row["title"])
             if shelf:
-                found.append({"phone": phone, **{key: shelf[key] for key in ("to", "new", "count", "there", "cloud", "late", "becomes")}})
+                found.append({"phone": phone, **{key: shelf[key] for key in ("to", "new", "count", "there", "cloud", "late", "becomes")}, "order": bool(shelf["order"])})
         return {"known": bool(self._state.collection.phones()), "songs": len(songs), "phones": found}
 
     def to_phone(self, list_id: str, phone: str) -> None:

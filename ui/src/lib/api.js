@@ -60,6 +60,7 @@ export const api = {
   playlistsLook: () => call("POST", "/api/playlists/look"),
   playlistsGet: (ids, songs) => call("POST", "/api/playlists/get", { ids, songs }),
   playlistsHang: (id, up) => call("POST", "/api/playlists/hang", { id, up }),
+  playlistPlay: (id) => call("POST", "/api/playlists/play", { id }),
   playlistPhone: (id) => call("GET", `/api/playlists/phone?id=${encodeURIComponent(id)}`),
   playlistToPhone: (id, phone) => call("POST", "/api/playlists/phone", { id, phone }),
   playlistsAdd: (link) => call("POST", "/api/playlists/add", { link }),

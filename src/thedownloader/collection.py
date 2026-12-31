@@ -137,7 +137,7 @@ class Collection:
     phone_fresh_for = 30.0
 
     def __init__(self, store, settings: Settings, tell: Callable[[dict], None] | None = None) -> None:
-        self._store = store
+        self.store = store
         self._settings = settings
         self._tell = tell or (lambda event: None)
         self.phones: Callable[[], list[Path]] = lambda: []  # set by the app; tests must not see a real phone
@@ -236,7 +236,7 @@ class Collection:
             self._songs.pop(key)
         self._songs.update(found)
         if news or gone:
-            self._store.change_files(gone, [_row(song) for song in news])
+            self.store.change_files(gone, [_row(song) for song in news])
             self._sort()
         return bool(news or gone)
 
@@ -254,7 +254,7 @@ class Collection:
                 batch = [song for song in batch if os.path.normcase(song.path) in self._songs]  # not moved meanwhile
                 for song in batch:
                     self._songs[os.path.normcase(song.path)] = song
-                self._store.change_files([], [_row(song) for song in batch])
+                self.store.change_files([], [_row(song) for song in batch])
         with self._lock:
             self._sort()
         threading.Timer(0.05, self._tell, ({"type": "library"},)).start()
@@ -345,7 +345,7 @@ class Collection:
                     f"{item.provider}:{item.source_id}")
         with self._lock:
             self._songs[os.path.normcase(song.path)] = song
-            self._store.change_files([], [_row(song)])
+            self.store.change_files([], [_row(song)])
             self._sort()
 
     def on_the_phone(self, song: Song, path: Path) -> None:
@@ -353,7 +353,7 @@ class Collection:
         with self._lock:
             copy = replace(song, path=str(path), place="phone", cloud=False)
             self._songs[os.path.normcase(copy.path)] = copy
-            self._store.change_files([], [_row(copy)])
+            self.store.change_files([], [_row(copy)])
             self._sort()
 
     def moved(self, moves: list[tuple[str, str]], place: str = "") -> None:
@@ -366,7 +366,7 @@ class Collection:
                     song = replace(song, path=new, place=place or self._place_of(Path(new)))
                     self._songs[os.path.normcase(new)] = song
                     news.append(song)
-            self._store.change_files([old for old, _new in moves], [_row(song) for song in news])
+            self.store.change_files([old for old, _new in moves], [_row(song) for song in news])
             self._sort()
 
 

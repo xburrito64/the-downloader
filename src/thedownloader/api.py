@@ -35,7 +35,8 @@ from .mechanic import Trouble
 from .providers import soundcloud
 from .providers.base import ProviderError, Resolved
 from .providers.youtube import LOGIN_SOURCES, test_login
-from .playlists import NoSuchList, Playlists
+from .player import CannotPlay
+from .playlists import NoSuchList, NothingToPlay, Playlists
 from .putaway import NoMusicFolder, PutAway
 from .tophone import NoPhone, ToPhone
 from .queue import DownloadQueue
@@ -146,10 +147,10 @@ class AppState:
         self.providers = providers
         self.token = token
         self.hub = EventHub()
-        self.queue = DownloadQueue(store, {p.name: p for p in providers}, settings, self.hub.publish)
-        self.collection = Collection(store, settings, self.hub.publish)
+        self.queue = DownloadQueue(store, {p.name: p for p in providers}, settings, self._news)
+        self.collection = Collection(store, settings, self._news)
         self.queue.collection = self.collection
-        self.put_away = PutAway(store, settings, self.collection, self.hub.publish)
+        self.put_away = PutAway(store, settings, self.collection, self._news)
         self.to_phone = ToPhone(self.collection, self.hub.publish)
         self.playlists = Playlists(self)
         self.mechanic = None  # keeps the engine new; missing in most tests
@@ -157,6 +158,12 @@ class AppState:
         self._next_resolve_id = 1
         self._lock = threading.Lock()
         self.spotify_login_state = "idle"  # "idle", "waiting", "done" or an error message
+
+    def _news(self, event: dict) -> None:
+        """Something happened in the engine: the window hears of it, and the playlist files may need another look."""
+        self.hub.publish(event)
+        if event["type"] == "library" or (event["type"] == "job" and event["job"]["status"] == "done"):
+            self.playlists.write_soon()
 
     def use_mechanic(self, mechanic) -> None:
         self.mechanic = self.queue.mechanic = mechanic
@@ -376,6 +383,8 @@ def create_app(state: AppState) -> Starlette:
         state.queue.set_parallel(state.settings.max_parallel_downloads)  # takes effect at once
         if "music_dir" in body or "output_dir" in body:
             state.collection.refresh(force=True)
+        if "playlist_files" in body or "music_dir" in body:
+            state.playlists.write_soon()
         if "youtube_login" in body or "youtube_cookies_file" in body:
             state.queue.try_now()  # a login may be just what the queue is waiting for
         return asdict(state.settings)
@@ -579,6 +588,14 @@ def create_app(state: AppState) -> Starlette:
         state.playlists.hang(body["id"], body["up"])
         return {"ok": True}
 
+    def playlist_play(_request: Request, body: dict):
+        if not isinstance(body.get("id"), str):
+            raise ApiError(422, "Choose a playlist.")
+        try:
+            return {"songs": state.playlists.play(body["id"])}
+        except (NothingToPlay, CannotPlay) as exc:
+            raise ApiError(422, str(exc)) from None
+
     def playlist_on_phone(request: Request, _body: dict):
         return state.playlists.on_phone(request.query_params.get("id", ""))
 
@@ -691,7 +708,7 @@ def create_app(state: AppState) -> Starlette:
         name = wanted if wanted in phones else next(iter(phones), "")
         shelves = state.to_phone.missing(phones[name]) if name else []
         return {"phones": list(phones), "phone": name, "now": state.to_phone.now,
-                "shelves": [{key: shelf[key] for key in ("title", "to", "new", "count", "there", "cloud", "late", "becomes")} for shelf in shelves],
+                "shelves": [{key: shelf[key] for key in ("title", "to", "new", "count", "there", "cloud", "late", "becomes", "order")} for shelf in shelves],
                 # Folders the phone does not have are most likely not wanted there, so they do not count as waiting.
                 "count": sum(shelf["count"] for shelf in shelves if not shelf["new"]),
                 "late": sum(shelf["late"] for shelf in shelves)}
@@ -903,6 +920,7 @@ def create_app(state: AppState) -> Starlette:
         route("/api/playlists", "GET", my_playlists),
         route("/api/playlists/one", "GET", playlist_details),
         route("/api/playlists/phone", "GET", playlist_on_phone),
+        route("/api/playlists/play", "POST", playlist_play, with_body=True),
         route("/api/playlists/phone", "POST", playlist_to_phone, with_body=True),
         route("/api/playlists/look", "POST", playlists_look),
         route("/api/playlists/get", "POST", playlists_get, with_body=True),

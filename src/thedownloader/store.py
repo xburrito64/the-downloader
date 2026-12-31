@@ -51,6 +51,7 @@ CREATE TABLE IF NOT EXISTS files (
     source  TEXT NOT NULL DEFAULT ''
 );
 -- Playlists and albums that were downloaded, known by their ID, so a new name changes nothing.
+CREATE TABLE IF NOT EXISTS notes (name TEXT PRIMARY KEY, value TEXT NOT NULL);  -- small things to remember
 CREATE TABLE IF NOT EXISTS playlists (
     provider  TEXT NOT NULL,
     source_id TEXT NOT NULL,
@@ -483,6 +484,15 @@ class Store:
     def playlist_in(self, provider: str, folder: str) -> dict | None:
         """The playlist that has this folder in the download folder."""
         return self._playlist("provider = ? AND folder = ? COLLATE NOCASE ORDER BY seen_at DESC LIMIT 1", (provider, folder))
+
+    def note(self, name: str) -> str:
+        with self._lock:
+            row = self._db.execute("SELECT value FROM notes WHERE name = ?", (name,)).fetchone()
+        return row["value"] if row else ""
+
+    def set_note(self, name: str, value: str) -> None:
+        with self._lock:
+            self._db.execute("INSERT OR REPLACE INTO notes (name, value) VALUES (?, ?)", (name, value))
 
     def lists(self) -> list[dict]:
         """My playlists that are there now, in their order."""
