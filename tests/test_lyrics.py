@@ -128,11 +128,11 @@ class Words(_Living):
         self.source.add("Wind", seconds=200, instrumental=True, plainLyrics=None, syncedLyrics=None)
         self.source.add("Sun", seconds=200, syncedLyrics=None)
         self.source.add("Moon", artist="Nobody Else", seconds=200)
-        self.assertEqual(ask("Rain"), TIMED)
-        self.assertEqual(ask("Rain - Remastered 2011", "Someone, Another"), TIMED)
+        self.assertEqual(ask("Rain"), TIMED + "\n")
+        self.assertEqual(ask("Rain - Remastered 2011", "Someone, Another"), TIMED + "\n")
         self.assertEqual(ask("Snow"), "")  # another length is another recording
         self.assertEqual(ask("Wind"), "")
-        self.assertEqual(ask("Sun"), "La la\nla")
+        self.assertEqual(ask("Sun"), "La la\nla\n")
         self.assertEqual(ask("Moon"), "")  # the same title by somebody else
 
     def test_nothing_strange_gets_into_a_file(self):
@@ -156,11 +156,27 @@ class Words(_Living):
         self.call("POST", "/api/put-away/undo")
         self.assertEqual((self.lrcs(next(self.music.glob("Jam*"))), self.lrcs(there)), ([], ["Someone - Song 3.lrc"]))
 
+    @staticmethod
+    def answer(data: bytes):
+        return mock.Mock(status_code=200, raw=mock.Mock(read=lambda most, decode_content: data[:most]))
+
+    def test_an_odd_answer_does_not_hold_it_up(self):
+        self.source.add("Rain", seconds=200, syncedLyrics="\n" * 90_000 + "x", plainLyrics=" \n" * 45_000 + "x")
+        self.source.add("Rain ", artist=["odd"], seconds=200, duration="long", syncedLyrics={"a": 1})
+        started = time.monotonic()
+        self.assertEqual(self.words._ask(Item("spotify", "", "", "Rain", "Someone", duration_seconds=200)), "x\n")
+        lyrics._TIMED.search("\n" * 90_000)
+        lyrics._TIMED.search(" " * 90_000)
+        self.assertLess(time.monotonic() - started, 1)
+
     def test_it_waits_when_it_is_asked_to(self):
         real = Lyrics(self.state, lambda _: None)
-        answers = [mock.Mock(status_code=429, headers={"Retry-After": "0"}), mock.Mock(status_code=200, json=lambda: {"a": 1})]
+        answers = [mock.Mock(status_code=429, headers={"Retry-After": "0"}), self.answer(b'{"a": 1}')]
         real._session = mock.Mock(get=mock.Mock(side_effect=answers))
         self.assertEqual(real._get("get", {}), {"a": 1})
+        for odd in (b"no json", b"x" * (lyrics._MOST_ANSWER + 1), b"[" * 200_000):
+            real._session = mock.Mock(get=mock.Mock(return_value=self.answer(odd)))
+            self.assertIsNone(real._get("get", {}))
         real._session = mock.Mock(get=mock.Mock(return_value=mock.Mock(status_code=503)))
         with self.assertRaises(Away):
             real._get("get", {})

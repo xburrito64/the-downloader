@@ -9,6 +9,7 @@ apps name lyrics as something not to combine with its songs.
   gets its words in both. What was not found is asked for again after two months: the collection grows.
 """
 
+import json
 import re
 import threading
 import time
@@ -26,7 +27,8 @@ AGAIN_AFTER = 60 * 86400.0
 _LONGEST = 20 * 60  # seconds: longer ones are mixes and stories
 _MOST = 100_000  # characters
 _GOOD = 0.8  # how well a found song has to fit
-_TIMED = re.compile(r"^\s*\[\d+:\d", re.MULTILINE)
+_MOST_ANSWER = 5_000_000  # bytes
+_TIMED = re.compile(r"^[ \t]{0,20}\[\d{1,4}:\d", re.MULTILINE)  # never looks further than its own line
 
 
 class Away(Exception):
@@ -177,27 +179,32 @@ class Lyrics:
             if isinstance(found, dict):
                 if found.get("instrumental"):
                     return ""
-                if found.get("syncedLyrics"):
-                    return found["syncedLyrics"]
-                plain = plain or found.get("plainLyrics") or ""
+                timed = _clean(found.get("syncedLyrics"))
+                if timed:
+                    return timed
+                plain = plain or _clean(found.get("plainLyrics"))
         # Not under exactly this name: look around, and only take what is clearly the same recording.
-        best, fit = "", _GOOD
+        best, fit = "", 0.0
         for found in self._get("search", {"track_name": core or item.title, "artist_name": first}) or []:
-            if not isinstance(found, dict) or not (found.get("syncedLyrics") or found.get("plainLyrics")):
+            if not isinstance(found, dict):
                 continue
-            seconds = round(found.get("duration") or 0)
+            timed, length = _clean(found.get("syncedLyrics")), found.get("duration")
+            text = timed or _clean(found.get("plainLyrics"))
+            if not text:
+                continue
+            seconds = round(length) if isinstance(length, (int, float)) and 0 <= length < 1e6 else 0
             if item.duration_seconds and abs(seconds - item.duration_seconds) > 3:
                 continue
-            name = str(found.get("artistName") or "")
-            good = score(item, str(found.get("trackName") or ""), [name, *re.split(r"\s*[,/&;]\s*", name)], seconds, "song")
-            good += 0.5 if found.get("syncedLyrics") else 0  # words that light up are worth more
-            if good > fit and good - (0.5 if found.get("syncedLyrics") else 0) >= _GOOD:
-                best, fit = found.get("syncedLyrics") or found["plainLyrics"], good
+            name = str(found.get("artistName") or "")[:300]
+            good = score(item, str(found.get("trackName") or "")[:300], [name, *re.split(r"\s*[,/&;]\s*", name)], seconds, "song")
+            if good >= _GOOD and good + bool(timed) > fit:  # words that light up are worth more
+                best, fit = text, good + bool(timed)
         return best if best and (_TIMED.search(best) or not plain) else plain or best
 
     def _get(self, what: str, wanted: dict):
         """One question. None when the collection does not know it."""
         import requests
+        from urllib3.exceptions import HTTPError
 
         if self._session is None:
             self._session = requests.Session()
@@ -206,8 +213,10 @@ class Lyrics:
             if self._closing.wait(self.pause):
                 raise Away("")
             try:
-                answer = self._session.get(SOURCE + what, params=wanted, timeout=15)
-            except requests.RequestException:
+                answer = self._session.get(SOURCE + what, params=wanted, timeout=15, stream=True, allow_redirects=False)
+                data = answer.raw.read(_MOST_ANSWER + 1, decode_content=True) if answer.status_code == 200 else b""
+                answer.close()
+            except (requests.RequestException, OSError, HTTPError):
                 raise Away("lrclib.net does not answer right now. The app tries again later.") from None
             if answer.status_code == 429 and again:
                 wait = answer.headers.get("Retry-After", "")
@@ -219,6 +228,6 @@ class Lyrics:
         if answer.status_code != 200:
             raise Away("lrclib.net is asking for a break. The app tries again later.")
         try:
-            return answer.json()
-        except ValueError:
+            return json.loads(data) if len(data) <= _MOST_ANSWER else None
+        except (ValueError, RecursionError):
             return None
