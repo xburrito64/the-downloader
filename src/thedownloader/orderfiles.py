@@ -7,6 +7,7 @@ The app only ever changes files it wrote itself: they carry a line with the play
 """
 
 import os
+import time
 from pathlib import Path
 
 ENDING = ".m3u"
@@ -36,6 +37,22 @@ def whose(data: bytes) -> str:
     return ""
 
 
+def put(path: Path, data: bytes) -> None:
+    """Write a file whole or not at all. Another program, such as OneDrive, can be reading the old one in this very
+    moment. Then Windows refuses, and a moment later it works."""
+    half = path.with_name(path.name + ".part")
+    half.write_bytes(data)
+    for again in (0.05, 0.2, 0.5, 1.0, 0):
+        try:
+            os.replace(half, path)
+            return
+        except PermissionError:
+            if not again:
+                half.unlink(missing_ok=True)  # nothing half is left behind
+                raise
+            time.sleep(again)
+
+
 def save(path: Path, data: bytes, list_id: str) -> bool:
     """Write a playlist's file in its folder on this PC. False when nothing had to be done, or when a file of
     somebody else has that name. One the app wrote under the playlist's earlier name takes the new one."""
@@ -48,9 +65,7 @@ def save(path: Path, data: bytes, list_id: str) -> bool:
         there = path.read_bytes()
         if there == data or whose(there) != list_id:
             return False
-    half = path.with_name(path.name + ".part")
-    half.write_bytes(data)
-    os.replace(half, path)  # whole or not at all
+    put(path, data)
     return True
 
 

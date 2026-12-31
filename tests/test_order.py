@@ -1,5 +1,7 @@
 """The order of the songs: playing a playlist from its lantern, and the playlist files on the PC and on the phone."""
 import os
+import tempfile
+import threading
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -65,11 +67,13 @@ class Order(_Living):
         self.at_home(jam, home)
         self.spotify.lists[jam[8:]] |= {"name": "Jam!", "numbers": (2, 3), "version": "2"}
         self.look()
-        self.until(lambda: (home / "Jam!.m3u").exists() and entries(home / "Jam!.m3u") == files(2, 3, 9))
+        self.until(lambda: self.state.playlists._writer is None and (home / "Jam!.m3u").exists())
+        self.assertEqual(entries(home / "Jam!.m3u"), files(2, 3, 9))
         self.assertEqual(len(list(home.glob("*.m3u"))), 1)
         self.assertEqual(len(list(home.glob("*.opus"))), 4)  # the songs all stay
-        self.written()
-        self.assertEqual(self.state.playlists.write_files(), 0)  # nothing to do is nothing done
+        # Once the length of every song is known, nothing to do is nothing done.
+        self.until(lambda: self.state.playlists._writer is None and self.state.playlists.write_files() == 0)
+        self.assertEqual(self.state.playlists.write_files(), 0)
 
     def test_a_file_of_somebody_else_is_left_alone(self):
         home = self.put("Jam", 1, 2)
@@ -124,6 +128,19 @@ class Order(_Living):
 
 
 class Files(unittest.TestCase):
+    def test_a_file_that_is_being_read_is_written_a_moment_later(self):
+        with tempfile.TemporaryDirectory() as folder:
+            file = Path(folder) / "Jam.m3u"
+            file.write_bytes(b"old")
+            reader = open(file, "rb")
+            threading.Timer(0.15, reader.close).start()
+            orderfiles.put(file, b"new")
+            self.assertEqual((file.read_bytes(), os.listdir(folder)), (b"new", ["Jam.m3u"]))
+            with open(file, "rb"), mock.patch.object(orderfiles.time, "sleep"):  # somebody never lets go
+                with self.assertRaises(PermissionError):
+                    orderfiles.put(file, b"newer")
+            self.assertEqual((file.read_bytes(), os.listdir(folder)), (b"new", ["Jam.m3u"]))
+
     def test_what_is_in_it(self):
         data = orderfiles.make("Two\nlines", "spotify:x", [("a\\#1.opus", 61, "A - 1"), ("#2.opus", 0, "夜\n- 2"), ("ヨルシカ.opus", 5, "C")])
         self.assertEqual(data.decode(), "#EXTM3U\n#THE-DOWNLOADER:spotify:x\n#PLAYLIST:Two lines\n#EXTINF:61,A - 1\na/#1.opus\n"

@@ -1814,4 +1814,6 @@ Wanted by the owner after the first try: open a playlist, click **Put on my phon
 - A pasted link shows "From your link" and no fit. A low number would look like a warning about something the owner picked on purpose.
 - Listen opens such a video on YouTube, because YouTube Music would not play it.
 
-**What was tested.** 171 checks, one of them new. Seven kinds of real links, and two real videos downloaded, as they are and as mp3.
+**Found on the way:** OneDrive can be reading a playlist file or a song list in the moment the app replaces it. Windows then refuses. The app now tries again a moment later, and never leaves a half file behind.
+
+**What was tested.** 172 checks, two of them new. Seven kinds of real links, and two real videos downloaded, as they are and as mp3.

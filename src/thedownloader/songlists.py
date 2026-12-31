@@ -16,7 +16,7 @@ import re
 import unicodedata
 from pathlib import Path
 
-from . import covers
+from . import covers, orderfiles
 from .providers.base import Item, ProviderError, Resolved
 
 FOLDER = "Song lists"
@@ -93,9 +93,7 @@ def write(path: Path, title: str, list_id: str, songs: list[dict]) -> bool:
     except OSError:
         pass
     path.parent.mkdir(parents=True, exist_ok=True)
-    half = path.with_name(path.name + ".part")
-    half.write_bytes(data)
-    os.replace(half, path)  # whole or not at all
+    orderfiles.put(path, data)
     return True
 
 
