@@ -1882,7 +1882,7 @@ Wrapped presents lie under the lantern tree until their folder is moved away.
 
 **The lantern said 1, the playlist said "all there".** A song had been taken out of the playlist on Spotify. Opening the playlist read it anew, but the lantern was not told. Now it is, at once. The app also looks at Spotify again when the owner comes back to its window or opens the playlists, at most once a minute, and after trouble only every ten minutes. Before, it only looked when it was opened.
 
-**Covers on the phone.** The switch has three places: on this PC, on the phone too, off. The cover goes along after the songs, as `folder.jpg`. A new cover is written over the old one, because nothing can be deleted there. A picture the app did not put there is left alone. Android should leave a picture with exactly this name out of the Gallery; whether a Samsung does is not known yet.
+**Covers on the phone.** The switch has three places: on this PC, on the phone too, off. The cover goes along after the songs, as `folder.jpg`. A new cover is written over the old one, because nothing can be deleted there. A picture the app did not put there is left alone. On the owner's Samsung the covers do show up in the Gallery. Android itself should leave a picture with exactly this name out, a Samsung does not. A `.nomedia` file would hide them, but the songs too, so there is none.
 
 **For the owner's own music player,** which is being planned as a separate app, the format was agreed on:
 
@@ -1890,4 +1890,6 @@ Wrapped presents lie under the lantern tree until their folder is moved away.
 - The `.m3u` now also has lines that other players skip: `#THE-DOWNLOADER-MISSING:<seconds or -1>,<ISRC>,<Artist - Title>` where a song of the playlist has no file in that folder, `#THE-DOWNLOADER-ADDED:<day>` before a song's path, and `#THE-DOWNLOADER-END` as the last line, so a half file can be told from a whole one. Songs the owner left out on purpose are not named.
 - For the phone only the order counts as a change. Otherwise every new song on Spotify would ask for the file to be sent again.
 
-**What was tested.** With pretend songs and a pretend phone. Not tested: covers on the real phone, and Samsung Music's import with the new lines.
+**What was tested.** With pretend songs and a pretend phone.
+
+**First real use:** the owner sent a playlist to the real phone. The cover arrived, the words light up, and Samsung Music imports the playlist with the new lines just like before. With that, lyrics and covers are in the app.
