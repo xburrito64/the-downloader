@@ -1,5 +1,6 @@
 <script>
   // Pick another YouTube Music recording for a Spotify song, when the automatic match was wrong or found nothing.
+  import { onMount } from "svelte";
   import Cover from "./Cover.svelte";
   import Hear from "./Hear.svelte";
   import { api, soundOf } from "./api.js";
@@ -26,7 +27,7 @@
     );
   }
 
-  $effect(() => {
+  onMount(() => {
     look("");
     return () => {
       asked++;
@@ -187,6 +188,7 @@
   .dance { position: absolute; inset: auto 0 0; display: flex; justify-content: space-evenly; align-items: flex-end; height: 34px; overflow: hidden; background: linear-gradient(transparent, rgba(4, 8, 30, .75)); }
   .dance svg { animation: hop .84s steps(4) infinite alternate; }
   @keyframes hop { from { transform: translateY(0); } to { transform: translateY(-9px); } }
+  :global(.calm) .dance svg { animation: none; }
   @media (prefers-reduced-motion: reduce) { .dance svg { animation: none; } }
   .text { min-width: 0; }
   h4 { font: 800 15px/1.25 var(--font-body); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

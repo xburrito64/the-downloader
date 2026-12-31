@@ -1848,3 +1848,13 @@ Wrapped presents lie under the lantern tree until their folder is moved away.
 **On the way, two fixes.** After putting away, the phone's button named the folder's old month until the page was opened again. And a playlist without a cover gives its present the first song's.
 
 **What was tested.** The opening from a real folder in Chrome, with mp3 and original files, and names with %, # and Japanese letters. The sheet as a PDF, with 16 and 90 songs. Wrapping and putting away in the app with a pretend Spotify. Not tested: Firefox, Safari, a Mac, and a real printer.
+
+### Dec 31, 2026: Hearing a match inside the app
+
+**The wish.** "Listen" in "Other match" opened the browser each time. It should play right there.
+
+**Now** it plays in the window, with a bar to jump along. Going back and forth between two matches keeps the place in each. Under the title the song's own length is named, because a match of another length is often the wrong one. While one plays, four mushrooms dance on its picture. "In the browser" is still there, for seeing the video.
+
+**How.** `hearing.py` fetches the sound the same way a download does, so whatever plays can also be downloaded, SoundCloud too. It goes into a folder of its own among Windows' temporary files, which is taken away when the window with the matches closes. It never shows up in the queue, the library or the music. A stream straight from YouTube would start a little sooner, but would be a second way of fetching that can break.
+
+**How long it takes.** About 2 seconds, measured with real songs. The first one after opening the app took 9.

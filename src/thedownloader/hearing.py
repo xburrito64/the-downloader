@@ -16,6 +16,17 @@ from .providers.base import DownloadOptions, Item, Progress, ProviderError, Stop
 KEPT = 8  # so many stay ready, for going back and forth between two of them
 TYPES = {".opus": "audio/ogg", ".ogg": "audio/ogg", ".m4a": "audio/mp4", ".mp4": "audio/mp4", ".webm": "audio/webm",
          ".mp3": "audio/mpeg", ".aac": "audio/aac", ".flac": "audio/flac", ".wav": "audio/wav"}
+_NAME = "thedownloader-hearing-"
+
+
+def _sweep() -> None:
+    """Take away what is left from a time when the app was ended all of a sudden."""
+    for old in Path(tempfile.gettempdir()).glob(f"{_NAME}*"):
+        try:
+            if time.time() - old.stat().st_mtime > 86400:
+                shutil.rmtree(old, ignore_errors=True)
+        except OSError:
+            pass
 
 
 class Hearing:
@@ -37,8 +48,10 @@ class Hearing:
                 return True
             self._stop = stop = threading.Event()
             if self._folder is None:
-                self._folder = Path(tempfile.mkdtemp(prefix="thedownloader-hearing-"))
-            place = Path(tempfile.mkdtemp(dir=self._folder))
+                _sweep()
+                self._folder = Path(tempfile.mkdtemp(prefix=_NAME))
+            folder = self._folder
+            place = Path(tempfile.mkdtemp(dir=folder))
         last = 0.0
 
         def on_progress(now: Progress) -> None:
@@ -50,22 +63,27 @@ class Hearing:
         try:
             path = self._youtube().download(Item("youtube", match_id, url, "", ""), DownloadOptions("audio", "original", "best", place / "sound"),
                                             on_progress, stop.is_set)
-        except Stopped:
-            shutil.rmtree(place, ignore_errors=True)
-            return False
-        except ProviderError:
-            shutil.rmtree(place, ignore_errors=True)
-            if stop.is_set():
+        except (Stopped, ProviderError) as exc:
+            self._drop(place, folder)
+            if stop.is_set() or isinstance(exc, Stopped):
                 return False
             raise
         with self._lock:
-            if stop.is_set():
-                shutil.rmtree(place, ignore_errors=True)
-                return False
-            self._ready[match_id] = path
+            late = stop.is_set()
+            if not late:
+                self._ready[match_id] = path
+        if late:
+            self._drop(place, folder)
+            return False
+        with self._lock:
             while len(self._ready) > KEPT:
                 shutil.rmtree(self._ready.pop(next(iter(self._ready))).parent, ignore_errors=True)
         return True
+
+    def _drop(self, place: Path, folder: Path) -> None:
+        shutil.rmtree(place, ignore_errors=True)
+        if folder != self._folder:  # the window closed while this one was still coming
+            shutil.rmtree(folder, ignore_errors=True)
 
     def file(self, match_id: str) -> tuple[Path, str] | None:
         """The sound that is ready, and what kind it is."""
