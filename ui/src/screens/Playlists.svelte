@@ -9,10 +9,11 @@
   import Lantern from "../lib/Lantern.svelte";
   import CloseUp from "../lib/CloseUp.svelte";
   import Chest from "../lib/Chest.svelte";
+  import { littleGift } from "../lib/giftArt.js";
   import * as draw from "../lib/lanternArt.js";
   import { api } from "../lib/api.js";
   import { day, plural } from "../lib/format.js";
-  import { addJob, app, attempt, ended, loadLists, login, newSongs, notify, treeMemory } from "../lib/state.svelte.js";
+  import { addJob, app, attempt, ended, loadLists, loadPresents, login, newSongs, notify, treeMemory } from "../lib/state.svelte.js";
 
   const calm = document.documentElement.classList.contains("calm") || matchMedia("(prefers-reduced-motion: reduce)").matches;
   const wait = (ms) => new Promise((done) => setTimeout(done, ms));
@@ -267,6 +268,7 @@
 
   onMount(() => {
     loadLists();
+    loadPresents();
     ended.add(arrived);
     if (treeMemory.visited || calm || !tree) sky.scrollTop = treeMemory.scroll;
     else if (cards.length) {   // the first time: the basket pulls you up from the ground, and the lanterns light up
@@ -296,6 +298,7 @@
   const withNew = $derived(cards.filter((card) => card.up && card.new));
   const coming = $derived(cards.reduce((n, card) => n + card.coming, 0));
   const failed = $derived(cards.reduce((n, card) => n + (card.up ? card.failed : 0), 0));
+  const away = $derived(cards.reduce((sum, card) => sum + (card.up ? card.waiting : 0), 0));   // still in the download folder
   const ends = $derived(app.lists.login_ends);
   const endsSoon = $derived(ends && ends * 1000 - Date.now() < 14 * 86400_000);
   const wantsLogin = $derived(!app.lists.logged_in || /log in/i.test(app.lists.problem));
@@ -394,6 +397,11 @@
         {#each [12, 27, 74, 90, ...app.sprouts.slice(-14).map((sprout) => sprout.left)] as left, i (i)}
           <div class="watch" style:left="{left > 40 && left < 60 ? left + 22 : left}%" style:bottom="{40 - (i % 3) * 3}px"><img src={mascot} alt="" draggable="false"></div>
         {/each}
+        <!-- presents that were wrapped lie under the tree until they are given away -->
+        {#each app.presents.slice(0, 6) as present, i (present.folder)}
+          <button class="gift" style:left="calc({[37, 62, 32, 67, 21, 80][i]}% - 30px)" style:bottom="{[30, 33, 24, 27, 33, 30][i]}px" title="{present.title}{present.to ? ` for ${present.to}` : ""}. Show its folder"
+            onclick={() => attempt(() => api.presentOpen(present.folder, "folder"))}><img src={littleGift(present.paper)} alt="{present.title}{present.to ? ` for ${present.to}` : ""}" draggable="false"></button>
+        {/each}
         {#each shown as card, i (card.id)}
           <Lantern {card} spot={tree.spots[i]} wide={tree.wide} who={creatures[i % 3]} late={i} onclick={() => open(card.id)} />
         {/each}
@@ -438,9 +446,10 @@
         {:else if endsSoon}
           Your Spotify login ends on {day(ends)}. <button class="link" onclick={login}>Log in again</button>
         {:else if cards.length}
-          {total ? `In ${plural(withNew.length, "playlist")}.` : coming ? "They are flying in." : cards.some((card) => card.up && !card.read) ? "Some playlists were not looked through yet." : failed ? `${plural(failed, "song")} couldn't be downloaded.` : hung.length ? "You have everything in the tree." : ""}
+          {total ? `In ${plural(withNew.length, "playlist")}.` : coming ? "They are flying in." : cards.some((card) => card.up && !card.read) ? "Some playlists were not looked through yet." : failed ? `${plural(failed, "song")} couldn't be downloaded.` : hung.length ? (away || !app.settings?.music_dir ? "You have everything in the tree." : "You have everything, and every song is in its folder.") : ""}
         {/if}
         {#if !words && !app.lists.looking && cards.length}
+          {#if away && !coming}<button class="link" title="Finished songs that are still in the download folder" onclick={() => (app.putAwayOpen = true)}>Put away {away}</button>{/if}
           {#if failed && !total && !coming && !app.lists.problem && !endsSoon}<button class="link" onclick={() => (app.screen = "library")}>See the Library</button>{/if}
           {#if wantsLogin}<button class="link" onclick={login}>Log in to Spotify</button>{:else}<button class="link" onclick={look}>Look again</button>{/if}
           {#if app.lists.kept && !app.lists.kept.on && app.lists.logged_in}<button class="link" onclick={saveAll}>Save my playlists</button>{/if}
@@ -500,6 +509,11 @@
   .watch { position: absolute; width: 32px; height: 32px; margin-left: -16px; pointer-events: none; z-index: 1; }   /* in front of the grass */
   .watch img { width: 32px; height: 32px; transform-origin: 50% 100%; display: block; }
 
+  .gift { position: absolute; z-index: 2; width: 60px; height: 60px; border: 0; padding: 0; background: none; cursor: pointer; transform-origin: 50% 100%; animation: set 480ms var(--spring); }
+  .gift img { width: 60px; height: 60px; display: block; }
+  .gift:hover { animation: peek 600ms ease-in-out; }
+  @keyframes set { from { transform: translateY(-40px) scale(.7); opacity: 0; } }
+  @keyframes peek { 25% { transform: rotate(-5deg); } 55% { transform: rotate(5deg) translateY(-4px); } 80% { transform: scale(1.06, .94); } }
   .cellar { position: relative; min-height: 340px; padding: 96px 26px 60px 30px; background-size: 288px 288px; image-rendering: pixelated; }
   .cellar h2 { font: 400 34px/1 var(--font-display); position: relative; z-index: 2; text-shadow: 0 0 10px #0c1330, 0 3px 0 #0c1330; }
   .cellar p { color: var(--night); margin: 4px 0 18px; position: relative; z-index: 2; text-shadow: 0 0 8px #0c1330, 0 2px 0 #0c1330; }

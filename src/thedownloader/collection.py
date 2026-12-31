@@ -24,6 +24,7 @@ from .config import Settings
 from .providers.base import Item
 
 AUDIO = {".opus", ".ogg", ".m4a", ".mp3", ".flac", ".wav", ".aac", ".wma"}
+PRESENTS = "Presents"  # in the download folder: copies to give away (presents.py), not songs that are here twice
 UNFINISHED = ".thedownloader-new"  # in the name of a file that is not complete yet
 _CLOUD = 0x1000 | 0x40000 | 0x400000  # Windows' marks for a file whose content is not on this PC
 _MOST_FILES = 200_000  # a wrong choice of folder must not keep the app busy for ever
@@ -176,7 +177,7 @@ class Collection:
             before = len([song for song in self._songs.values() if song.place != "phone"])
             downloads = Path(self._settings.output_dir)
             twins = self._before = self._twins()  # before anything is taken over: a song may have moved from one to the other
-            self._replace("downloads", _list(downloads, "downloads"), twins)
+            self._replace("downloads", _list(downloads, "downloads", without=downloads / PRESENTS), twins)
             self._replace("music", _list(self.music, "music", without=downloads) if self.music else {}, twins)
             self._looked = time.monotonic()
             fewer = len([song for song in self._songs.values() if song.place != "phone"]) < before  # onto the phone?

@@ -1,13 +1,16 @@
 <script>
   // One lantern up close, with what is new in its playlist beside it.
-  import { onMount } from "svelte";
+  import { onDestroy, onMount } from "svelte";
   import Cover from "./Cover.svelte";
   import PlayIt from "./PlayIt.svelte";
   import PutOnPhone from "./PutOnPhone.svelte";
+  import AtHome from "./AtHome.svelte";
+  import Gift from "./Gift.svelte";
+  import Wrap from "./Wrap.svelte";
   import { heart, lantern } from "./lanternArt.js";
   import { api } from "./api.js";
   import { duration, plural } from "./format.js";
-  import { app, attempt, login, notify } from "./state.svelte.js";
+  import { app, attempt, giftDrafts, login, notify } from "./state.svelte.js";
   import { KINDS, packed } from "./songlist.js";
 
   let { id, card = null, get, risen, fly, onclose } = $props();
@@ -22,6 +25,30 @@
   let busy = $state(false);
   let swing = $state();
 
+  // A present: the box stands under the lantern, the lantern goes down into it, the lid comes on, the ribbon around it.
+  // svelte-ignore state_referenced_locally
+  let giving = $state(app.wrapping.id === id && app.wrapping.state === "wrapping");
+  // svelte-ignore state_referenced_locally
+  let words = $state({ to: "", from: "", message: "", paper: "toadstool", format: "mp3", ...giftDrafts[id], made: "" });
+  onDestroy(() => (giftDrafts[id] = words.made && words.made !== "coming" ? { from: words.from } : $state.snapshot(words)));   // nothing typed gets lost
+  const round = $derived(giving && app.wrapping.id === id && (app.wrapping.state === "wrapping" || (app.wrapping.state === "done" && words.made === app.wrapping.folder)) ? app.wrapping : null);
+  const inside = $derived(Boolean(round));   // apart from round, which is a new one with every song: the timers would never end
+  const finished = $derived(round?.state === "done");
+  let sunk = $state(false);     // the lantern is in the box
+  let lid = $state(false);
+  let bowed = $state(false);
+  const later = (ms, then) => { const timer = setTimeout(then, app.settings?.reduce_motion ? 0 : ms); return () => clearTimeout(timer); };
+  $effect(() => {
+    if (inside) { sunk = true; return later(900, () => (lid = true)); }
+    lid = false;
+    return later(260, () => (sunk = false));
+  });
+  $effect(() => {
+    if (finished && lid) return later(700, () => (bowed = true));
+    bowed = false;
+  });
+  const tied = $derived(!lid || !round ? 0 : round.state === "done" ? 1 : round.done / Math.max(1, round.total));
+
   async function read() {
     if (add) return;
     try {
@@ -35,7 +62,7 @@
   // While its songs come in, or after Spotify allowed Liked Songs, look again.
   let first = true;
   $effect(() => {
-    card?.have; card?.coming; card?.new; app.lists.may_liked;
+    card?.have; card?.coming; card?.new; card?.waiting; app.lists.may_liked;
     if (first) { first = false; return; }
     const timer = setTimeout(read, 350);
     return () => clearTimeout(timer);
@@ -120,7 +147,7 @@
 
 <div class="near" role="presentation" onclick={(event) => event.target === event.currentTarget && onclose()}>
   <div class="side">
-  <div class="one" role="presentation" style:--lit={lit}>
+  <div class="one" class:giving class:sunk class:loose={lid} role="presentation" style:--lit={lit}>
     <div class="swing" class:cold bind:this={swing}>
       <i class="glow"></i>
       <img class="art" src={lantern(cold)} alt="" draggable="false">
@@ -129,11 +156,14 @@
       {/if}
     </div>
   </div>
-  {#if card?.up && !add}<PutOnPhone {id} {card} {fly} lantern={() => swing} />{/if}
+  {#if giving}<div class="stand" class:bowed><Gift paper={round?.paper || words.paper} closed={lid} {tied} done={bowed} words={(round ? round.to : words.to.trim()) && `For ${round ? round.to : words.to.trim()}`} /></div>
+  {:else if card?.up && !add}<PutOnPhone {id} {card} {fly} lantern={() => swing} />{/if}
   </div>
 
-  <div class="what">
-    {#if add}
+  <div class="what" class:giving>
+    {#if giving}
+      <Wrap {id} {card} bind:words onclose={() => (giving = false)} />
+    {:else if add}
       <h2>Room for one more</h2>
       <p class="meta">Your own Spotify playlists are here by themselves. A YouTube playlist moves in with its link.</p>
       <input class="well" aria-label="Link to a YouTube playlist" placeholder="Paste a YouTube playlist link" spellcheck="false" autocomplete="off"
@@ -146,7 +176,12 @@
       <h2>{card.title}</h2>
       <p class="meta">{from}{one?.locked || !one && card.liked && !card.total ? "" : ", "}{one?.locked || !one && card.liked && !card.total ? "" : cold ? (card.total ? `${plural(card.total, "song")}, not on this PC yet` : "empty") : one ? `${plural(one.have, "song")} here` : ""}</p>
 
-      {#if card.up && one?.playable}<PlayIt {id} lantern={() => swing} />{/if}
+      {#if card.up && one?.playable}
+        <div class="keys"><PlayIt {id} lantern={() => swing} />
+          <button class="key give" onclick={() => (giving = true)} title="Wrap it up for somebody: the songs, the cover and a song list to print">
+            <svg viewBox="0 0 10 10" width="16" height="16" shape-rendering="crispEdges" aria-hidden="true"><path fill="currentColor" d="M1 0h3v1h2V0h3v2H8v1h2v2H6V3H4v2H0V3h2V2H1zM1 6h3v4H1zM6 6h3v4H6z"/></svg>Make a present</button></div>
+      {/if}
+      {#if one?.place}<AtHome {id} place={one.place} {fly} lantern={() => swing} changed={read} />{/if}
 
       {#if problem}
         <p class="problem" role="alert">{problem}</p>
@@ -209,9 +244,21 @@
   .side { display: grid; justify-items: center; align-content: start; gap: 22px; pointer-events: none; min-height: 0; }
   .side > :global(*) { pointer-events: auto; }
   .one { position: relative; width: 204px; margin-top: 90px; height: 264px; }
-  .one::before { content: ""; position: absolute; left: 100px; top: -100px; height: 103px; width: 4px; background: #6b4a34; }
+  .one::before { content: ""; position: absolute; left: 100px; top: -697px; height: 700px; width: 4px; background: #6b4a34; }
   .swing { position: relative; width: 204px; height: 264px; transform-origin: 50% -90px; animation: lower 620ms cubic-bezier(.3, 1.2, .5, 1); }
   @keyframes lower { from { transform: translateY(-300px) rotate(4deg); } }
+  .one { transition: transform 900ms cubic-bezier(.5, 0, .4, 1); z-index: 2; transform-origin: 50% 0; }
+  .one .glow { transition: opacity 700ms; }
+  .sunk { transform: translateY(312px) scale(.72); }
+  .sunk .glow { opacity: 0; }
+  .one::before { transition: transform 700ms cubic-bezier(.5, 0, .7, 1); }
+  .loose::before { transform: translateY(-720px); }   /* the rope lets go, and is pulled up */
+  .stand { margin-top: 14px; animation: set 520ms var(--spring); }
+  .stand.bowed { animation: glad 620ms cubic-bezier(.3, .7, .4, 1); }
+  @keyframes set { from { transform: translateY(120px); opacity: 0; } }
+  @keyframes glad { 18% { transform: scale(1.06, .9); } 48% { transform: translateY(-16px) scale(.97, 1.05); } 76% { transform: scale(1.04, .94); } }
+  .keys { display: flex; flex-wrap: wrap; gap: 0 12px; flex: none; margin-bottom: 4px; }
+  .give { display: inline-flex; align-items: center; gap: 9px; margin-top: 12px; }
   .art { position: absolute; inset: 0; width: 204px; height: 264px; }
   .pic { position: absolute; left: 24px; top: 66px; width: 156px; height: 156px; --r-s: 0px; filter: brightness(calc(.62 + .42 * var(--lit))) saturate(calc(.7 + .35 * var(--lit))); transition: filter 500ms; }
   .pic img { width: 100%; height: 100%; display: block; }
@@ -253,5 +300,6 @@
   .link:hover { text-decoration: underline; }
   .quiet { color: var(--night); padding-left: 0; margin-top: 4px; }
   .back { position: absolute; right: 24px; top: 20px; }
+  @media (max-height: 690px) { .one.giving { margin-top: 32px; } .stand { margin-top: 0; } .sunk { transform: translateY(298px) scale(.72); } }
   @media (max-height: 720px) { .what { padding-top: 56px; } .one { margin-top: 60px; } .lead { margin: 8px 0 3px; } .row { padding-block: 4px; } h2 { font-size: 34px; } }
 </style>

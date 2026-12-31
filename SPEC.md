@@ -1817,3 +1817,34 @@ Wanted by the owner after the first try: open a playlist, click **Put on my phon
 **Found on the way:** OneDrive can be reading a playlist file or a song list in the moment the app replaces it. Windows then refuses. The app now tries again a moment later, and never leaves a half file behind.
 
 **What was tested.** 172 checks, two of them new. Seven kinds of real links, and two real videos downloaded, as they are and as mp3.
+
+### Dec 31, 2026: A present
+
+**The wish.** A playlist as something to give away, with its cover and a pretty song list to print.
+
+**What was built.** "Make a present" on a lantern: who it is for, who it is from, a few words, one of four papers. The lantern goes down into the box, and the ribbon goes around it as the songs are copied. What comes out is a folder that works on any computer without the app (`presents.py`):
+
+- **`Open me.html`**, one file with everything in it. The box stands wrapped in the forest. A click opens it, the lantern rises out and sings, and from then on the page plays the songs, with each song's own cover in the lantern. It can be wrapped up again.
+- **`Song list.html`**, the songs on white A4 paper with the forest at its edges, as many pages as it takes.
+- **`Songs`**, numbered in the playlist's order. In any player the present is one album in the right order. And the cover.
+
+Wrapped presents lie under the lantern tree until their folder is moved away.
+
+**Decisions**
+
+- **mp3 unless chosen otherwise.** A present has to play in an old car too. "Original" copies the files as they are.
+- **Copies only.** The songs in the music folder are read and never changed. The copies lose the note of when they were downloaded.
+- **It lies in the download folder, in `Presents`,** and the collection leaves that folder out. Otherwise every song would be there twice and wait to be put away.
+- **A present is never replaced:** the second one for the same person gets a (2). One that is stopped takes away exactly the files it made.
+- **The page talks to nobody.** Nothing is loaded from the internet, and nothing in it says anything about this PC. Titles come from strangers too, so they are only ever text there.
+- **A folder and not a .zip,** because the page can't find its songs inside one. If that happens anyway, it says to unpack it.
+
+### Dec 31, 2026: Is every song where it belongs?
+
+**The wish.** To see on a playlist that its songs are in their folder and not still in the download folder. What was unclear: clearing the queue never loses songs, they wait in the download folder. But nothing on the playlist said so.
+
+**Now** each lantern up close says "All 98 songs are where they belong", with the folder's name and a way to open it. Or it says how many are still in the download folder, which ones, and puts away exactly these, with a way back. In the tree such a lantern says "3 to put away", and the line at the top has all of them at once. Songs that are only on the phone are named too. Without a music folder there is no other place, so nothing is said.
+
+**On the way, two fixes.** After putting away, the phone's button named the folder's old month until the page was opened again. And a playlist without a cover gives its present the first song's.
+
+**What was tested.** The opening from a real folder in Chrome, with mp3 and original files, and names with %, # and Japanese letters. The sheet as a PDF, with 16 and 90 songs. Wrapping and putting away in the app with a pretend Spotify. Not tested: Firefox, Safari, a Mac, and a real printer.

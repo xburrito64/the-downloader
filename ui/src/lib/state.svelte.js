@@ -22,6 +22,8 @@ export const app = $state({
   phoneFor: {},        // playlists that were put on the phone since the app opened, by ID: { phone, to }
   // My playlists, as the lantern tree shows them, and how the last look for new songs went.
   lists: { lists: [], loaded: false, looking: false, problem: "", logged_in: true, may_liked: true, login_ends: 0, kept: null },
+  presents: [],        // presents that still lie here, newest first: { folder, title, to, paper, on, songs }
+  wrapping: { state: "", id: "", done: 0, total: 0, failed: [], problem: "" },   // the one that is being wrapped, or was last
   matchFor: null,      // the Spotify download whose "Pick another match" window is open
   update: null,        // what the last look at GitHub found: { behind, changes, can_update, reason, ... }
   updateChecking: false,
@@ -175,12 +177,21 @@ export async function countPhone() {
 
 /** Who wants to know when a download of a playlist ends: called with the download and the playlist's ID. */
 export const ended = new Set();
+/** What was typed for a present that is not wrapped yet, by playlist. */
+export const giftDrafts = {};
 /** What the tree remembers while another screen is open. */
 export const treeMemory = { visited: false, scroll: 0, search: "" };
 
 export async function loadLists() {
   const fresh = await api.playlists().catch(() => null);
   if (fresh) app.lists = { ...fresh, loaded: true };
+}
+
+export async function loadPresents() {
+  const fresh = await api.presents().catch(() => null);
+  if (!fresh) return;
+  app.presents = fresh.presents;
+  app.wrapping = fresh.now;
 }
 
 let listsTimer = 0;
@@ -255,6 +266,15 @@ export async function start() {
       } else loadLists();
     },
     kept: (event) => (app.lists.kept = event),   // the song lists that are being written
+    present: (event) => {
+      const { state: before, done } = app.wrapping;
+      app.wrapping = event;
+      if (event.state === "wrapping" || (before === event.state && done === event.done)) return;
+      loadPresents();
+      if (app.screen === "playlists") return;   // the tree shows it
+      if (event.state === "done") notify(`Your present${event.to ? ` for ${event.to}` : ""} is wrapped. It lies under your tree.`, "good");
+      else if (event.problem) notify(event.problem, "problem");
+    },
     library: () => (touchLists(), app.historyVersion++),   // songs were found, moved or put away
     progress: (event) => (progress[event.id] = event),
     notice: (event) => notify(event.text, event.kind || "info"),   // something the engine wants said, such as a paused queue

@@ -14,6 +14,8 @@ A small Windows app that downloads music and videos from **YouTube** and songs f
 - **It works without Spotify too:** type a song on Home and pick it, or open a song list (`.csv`, `.txt`, `.m3u`) from another app.
 - **Your playlists can be kept as song lists,** one small file each, brought up to date by themselves. If Spotify ever shuts the app out, you still have them.
 - **Play a playlist** from its lantern, in Spotify's order, in the player you already use. If you want, each folder also gets a playlist file (`.m3u`) for other players and the phone.
+- **Make a present of a playlist**: a wrapped box in a folder that opens and plays on any computer, with the songs, the cover and a song list to print.
+- **See whether every song is home**: each lantern says which of its songs are still in the download folder, and puts them away.
 - **Playlists get their own folder,** for example `Spotify\Jammies\`. A song that is in two playlists is copied into both, not downloaded twice.
 - **It knows your music folder.** Move songs wherever you keep your music, by hand or with **Put away**: choose that folder in Settings, and nothing in it is downloaded again.
 - **To the phone.** When Windows shows your Android phone in the Explorer, the app sends it the songs it does not have yet, without a cable. It never changes or deletes anything there.

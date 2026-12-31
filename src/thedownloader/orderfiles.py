@@ -8,6 +8,7 @@ The app only ever changes files it wrote itself: they carry a line with the play
 
 import os
 import time
+from collections.abc import Callable
 from pathlib import Path
 
 ENDING = ".m3u"
@@ -37,20 +38,27 @@ def whose(data: bytes) -> str:
     return ""
 
 
-def put(path: Path, data: bytes) -> None:
-    """Write a file whole or not at all. Another program, such as OneDrive, can be reading the old one in this very
-    moment. Then Windows refuses, and a moment later it works."""
-    half = path.with_name(path.name + ".part")
-    half.write_bytes(data)
+def patiently(action: Callable[[], None]) -> None:
+    """Replace or rename something. Another program, such as OneDrive, can be reading it in this very moment.
+    Then Windows refuses, and a moment later it works."""
     for again in (0.05, 0.2, 0.5, 1.0, 0):
         try:
-            os.replace(half, path)
-            return
+            return action()
         except PermissionError:
             if not again:
-                half.unlink(missing_ok=True)  # nothing half is left behind
                 raise
             time.sleep(again)
+
+
+def put(path: Path, data: bytes) -> None:
+    """Write a file whole or not at all."""
+    half = path.with_name(path.name + ".part")
+    half.write_bytes(data)
+    try:
+        patiently(lambda: os.replace(half, path))
+    except PermissionError:
+        half.unlink(missing_ok=True)  # nothing half is left behind
+        raise
 
 
 def save(path: Path, data: bytes, list_id: str) -> bool:

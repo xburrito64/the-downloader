@@ -234,3 +234,62 @@ def tag(path: Path, item: Item, cover: bytes | None) -> None:
         writer(path, item, cover)
     except Exception as exc:  # mutagen raises many unrelated error types
         raise TaggingError(f"Could not write tags: {exc}") from exc
+
+
+# ---- presents ---------------------------------------------------------------
+
+def read(path: Path) -> dict:
+    """What a song says about itself: {"title", "artist", "year", "seconds", "cover"}. Empty where it says nothing."""
+    from mutagen import File
+    from mutagen.flac import Picture
+
+    words = {"title": "", "artist": "", "year": "", "seconds": 0, "cover": None}
+    try:
+        easy, full = File(path, easy=True), File(path)
+        if easy is None or full is None:
+            return words
+        words["seconds"] = round(getattr(full.info, "length", 0) or 0)
+        for name, key in (("title", "title"), ("artist", "artist"), ("year", "date")):
+            words[name] = ", ".join(str(value) for value in (easy.get(key) or []))
+        if getattr(full, "pictures", None):  # flac
+            words["cover"] = full.pictures[0].data
+        elif full.tags is not None and hasattr(full.tags, "getall"):  # mp3
+            words["cover"] = next((picture.data for picture in full.tags.getall("APIC")), None)
+        elif full.get("covr"):
+            words["cover"] = bytes(full["covr"][0])
+        elif full.get("metadata_block_picture"):
+            words["cover"] = Picture(base64.b64decode(full["metadata_block_picture"][0])).data
+    except Exception:  # mutagen raises many unrelated error types. The song still plays.
+        pass
+    return words
+
+
+def retag(path: Path, item: Item, cover: bytes | None) -> bool:
+    """Name a copy anew, and take out when the original was downloaded. False when the file cannot hold it."""
+    writer = _WRITERS.get(path.suffix.lower())
+    if writer is None:
+        return False
+    try:
+        writer(path, item, cover)
+        _undate(path)
+    except Exception:  # as above
+        return False
+    return True
+
+
+def _undate(path: Path) -> None:
+    from mutagen import File
+
+    audio, own = File(path), "Downloaded "
+    if path.suffix.lower() == ".mp3":
+        audio.tags.delall(f"TXXX:{DATE_FIELD}")
+        for comment in audio.tags.getall("COMM"):
+            if str(comment).startswith(own):
+                audio.tags.delall(comment.HashKey)
+    else:
+        date, comment = (f"----:com.apple.iTunes:{DATE_FIELD}", "\xa9cmt") if path.suffix.lower() == ".m4a" else (DATE_FIELD.lower(), "comment")
+        if date in audio:
+            del audio[date]
+        if str((audio.get(comment) or [""])[0]).startswith(own):
+            del audio[comment]
+    audio.save()

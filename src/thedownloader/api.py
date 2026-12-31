@@ -37,6 +37,7 @@ from .providers.base import ProviderError, Resolved
 from .providers.youtube import LOGIN_SOURCES, test_login
 from .player import CannotPlay
 from .playlists import NoSuchList, NothingToPlay, Playlists
+from .presents import PAPERS, CannotWrap, Presents
 from .putaway import NoMusicFolder, PutAway
 from .tophone import NoPhone, ToPhone
 from .queue import DownloadQueue
@@ -153,6 +154,7 @@ class AppState:
         self.put_away = PutAway(store, settings, self.collection, self._news)
         self.to_phone = ToPhone(self.collection, self.hub.publish)
         self.playlists = Playlists(self)
+        self.presents = Presents(self, self.hub.publish)
         self.mechanic = None  # keeps the engine new; missing in most tests
         self._resolved: OrderedDict[int, tuple[str, Resolved]] = OrderedDict()
         self._next_resolve_id = 1
@@ -596,6 +598,46 @@ def create_app(state: AppState) -> Starlette:
         except (NothingToPlay, CannotPlay) as exc:
             raise ApiError(422, str(exc)) from None
 
+    def playlist_show(_request: Request, body: dict):
+        folder = state.playlists.folder(str(body.get("id", "")))  # found by the playlist, never taken from the request
+        if folder is None:
+            raise ApiError(404, "This playlist has no folder on this PC yet.")
+        subprocess.Popen(["explorer", str(folder)])
+        return {"ok": True}
+
+    def present_look(request: Request, _body: dict):
+        return state.presents.look(request.query_params.get("id", ""))
+
+    def presents_given(_request: Request, _body: dict):
+        return {"presents": state.presents.given(), "now": state.presents.now}
+
+    def present_wrap(_request: Request, body: dict):
+        words = [body.get(name, "") for name in ("to", "from", "message")]
+        if not isinstance(body.get("id"), str) or not all(isinstance(word, str) for word in words):
+            raise ApiError(422, "Choose a playlist.")
+        to, sender, message = (" ".join(words[0].split()), " ".join(words[1].split()), words[2].strip())
+        if len(to) > 40 or len(sender) > 40 or len(message) > 1000:
+            raise ApiError(422, "That is too long for the card.")
+        paper, kind = _choice(body, "paper", set(PAPERS), PAPERS[0]), _choice(body, "format", {"mp3", "original"}, "mp3")
+        try:
+            return state.presents.wrap(body["id"], to, sender, message, paper, kind == "mp3")
+        except CannotWrap as exc:
+            raise ApiError(422, str(exc)) from None
+
+    def present_stop(_request: Request, _body: dict):
+        state.presents.stop()
+        return {"ok": True}
+
+    def present_open(_request: Request, body: dict):
+        what = _choice(body, "what", {"folder", "page", "list"}, "folder")
+        try:
+            state.presents.open(str(body.get("folder", "")), what)
+        except CannotWrap as exc:
+            raise ApiError(404, str(exc)) from None
+        except OSError:
+            raise ApiError(422, "Windows could not open it.") from None
+        return {"ok": True}
+
     def playlist_on_phone(request: Request, _body: dict):
         return state.playlists.on_phone(request.query_params.get("id", ""))
 
@@ -893,6 +935,7 @@ def create_app(state: AppState) -> Starlette:
         yield
         if state.mechanic is not None:
             state.mechanic.close()
+        state.presents.close()
         state.playlists.close()
         state.to_phone.close()
         state.collection.close()
@@ -922,6 +965,12 @@ def create_app(state: AppState) -> Starlette:
         route("/api/playlists/one", "GET", playlist_details),
         route("/api/playlists/phone", "GET", playlist_on_phone),
         route("/api/playlists/play", "POST", playlist_play, with_body=True),
+        route("/api/playlists/show", "POST", playlist_show, with_body=True),
+        route("/api/present", "GET", present_look),
+        route("/api/present", "POST", present_wrap, with_body=True),
+        route("/api/present/stop", "POST", present_stop),
+        route("/api/present/open", "POST", present_open, with_body=True),
+        route("/api/presents", "GET", presents_given),
         route("/api/playlists/phone", "POST", playlist_to_phone, with_body=True),
         route("/api/playlists/look", "POST", playlists_look),
         route("/api/playlists/get", "POST", playlists_get, with_body=True),

@@ -9,18 +9,18 @@ const EARTH = ["#1a2650", "#121b3e", "#0c1330"];
 const DITHER = [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]];
 
 function rgb(hex) { return [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)); }
-function mix(a, b, t) {
+export function mix(a, b, t) {
   const to = rgb(b);
   return "#" + rgb(a).map((v, i) => Math.round(v + (to[i] - v) * t).toString(16).padStart(2, "0")).join("");
 }
-const dithered = (x, y, amount) => amount * 16 > DITHER[((y % 4) + 4) % 4][((x % 4) + 4) % 4] + 0.5;
-function random(seed) {
+export const dithered = (x, y, amount) => amount * 16 > DITHER[((y % 4) + 4) % 4][((x % 4) + 4) % 4] + 0.5;
+export function random(seed) {
   let s = seed * 7919 + 17;
   return () => ((s = (s * 16807) % 2147483647) / 2147483647);
 }
 
 /** Draws width by height art pixels. scale: how much bigger the picture itself is made, for things that turn or grow. */
-function art(width, height, draw, scale = 1) {
+export function art(width, height, draw, scale = 1) {
   const small = document.createElement("canvas");
   small.width = width;
   small.height = height;
@@ -50,7 +50,7 @@ function art(width, height, draw, scale = 1) {
 }
 
 const made = new Map();
-function once(key, make) {
+export function once(key, make) {
   if (!made.has(key)) made.set(key, make());
   return made.get(key);
 }

@@ -275,11 +275,14 @@ class Playlists:
         """What a lantern shows. A playlist that was never read is only a name and a number."""
         card = {"id": f"{row['provider']}:{row['source_id']}", "provider": row["provider"], "liked": row["source_id"] == LIKED,
                 "title": row["title"], "cover_url": row["cover_url"], "total": row["total"], "up": up,
-                "read": bool(row["read_at"]), "have": 0, "new": 0, "coming": 0, "failed": 0, "phone": False}
+                "read": bool(row["read_at"]), "have": 0, "new": 0, "coming": 0, "failed": 0, "phone": False, "waiting": 0}
         if up and row["read_at"]:
             _resolved, groups = self._sorted(row)
             card |= {name: len(groups[name]) for name in ("have", "new", "coming", "failed")}
-            card["phone"] = self._all_there(row, card["have"])
+            files = self._files(row) if card["have"] else ("", [])
+            card["phone"] = self._all_there(row, *files)
+            if self._has_home():
+                card["waiting"] = sum(song.place == "downloads" for song, _way in files[1])
         return card
 
     def overview(self) -> dict:
@@ -320,9 +323,40 @@ class Playlists:
         up = self._on_tree()(row)
         return {**self.card(row, up), **{name: len(groups[name]) for name in ("have", "coming", "failed")}, "new": len(groups["new"]),
                 "playable": up and bool(self._files(row)[1]), "locked": locked, "since": min(dates)[:10] if dates else "",
+                "place": self._place(row, groups["have"]) if up else None,
                 "songs": [view(item) for item in latest(groups["new"])], "aside": [view(item) for item in latest(groups["aside"])],
                 "last": [view(item) for item in latest(groups["have"])[:5]], "next": [view(item) for item in groups["coming"][:6]],
                 "gone": sum(1 for song in row["gone"] if here(song)), "left_out": resolved.left_out}
+
+    # ---- are they where they belong ------------------------------------------
+
+    def _has_home(self) -> bool:
+        """Whether songs have a place of their own at all: a music folder, with a folder for each playlist."""
+        music = self._state.collection.music
+        return bool(music and music.is_dir() and self._state.settings.playlist_folders)
+
+    def _place(self, row: dict, have: list[Item]) -> dict | None:
+        """Where a playlist's songs are. home: how many are in its folder in the music folder. waiting: how many are
+        still in the download folder; of these, ready can be put away and stuck cannot. phone: only there."""
+        if not have or not self._has_home():
+            return None
+        state, (_name, songs) = self._state, self._files(row)
+        folder, home = state.folder_of(row["provider"], self._resolved(row))
+        homes = state.queue.homes(row["provider"], folder, home)
+        waiting = [Path(song.path).stem for song, _way in songs if song.place == "downloads"]
+        shelf = next((group for group in state.put_away.waiting(look=False) if group["playlist"] == (row["provider"], row["source_id"])
+                      or group["id"].casefold() == f"{'youtube' if row['provider'] == 'youtube' else 'spotify'}/{folder}".casefold()), None) if waiting else None
+        return {"folder": shelf["to"] if shelf else home.name if home else folder, "new": bool(shelf and shelf["new"]), "home": sum(song.place == "music" for song, _way in songs),
+                "waiting": len(waiting), "songs": sorted(waiting, key=str.casefold)[:200], "shelf": shelf["id"] if shelf else "",
+                "ready": shelf["count"] if shelf else 0, "stuck": shelf["stuck"] if shelf else 0,
+                "phone": sum(state.queue.look_up(item, row["mode"], homes)[1] is None for item in have)}
+
+    def folder(self, list_id: str) -> Path | None:
+        """A playlist's folder on this PC: in the music folder, else in the download folder."""
+        row = self._row(list_id)
+        name, home = self._state.folder_of(row["provider"], self._resolved(row))
+        places = [home, *(self._state.queue.homes(row["provider"], name, home) or [])]
+        return next((place for place in places if place and place.is_dir()), None)
 
     # ---- the order of the songs ---------------------------------------------
 
@@ -370,9 +404,8 @@ class Playlists:
 
     def play(self, list_id: str) -> int:
         """Play what is on this PC of a playlist, in its order. How many songs that are."""
-        row = self._row(list_id)
-        self._state.collection.refresh()
-        songs = [(song, song.path) for song, _way in self._in_order(row, self._files(row)[1]) if os.path.isfile(song.path)]
+        row, here = self.to_give(list_id)
+        songs = [(song, song.path) for song in here]
         if not songs or self.player is None:
             raise NothingToPlay()
         name, data, _id = self._file(row, songs)
@@ -381,6 +414,12 @@ class Playlists:
         playlist.write_bytes(data)
         self.player([Path(path) for _song, path in songs], playlist)
         return len(songs)
+
+    def to_give(self, list_id: str) -> tuple[dict, list[Song]]:
+        """A playlist and its songs on this PC, in its order: what goes into a present."""
+        row = self._row(list_id)
+        self._state.collection.refresh()
+        return row, [song for song, _way in self._in_order(row, self._files(row)[1]) if os.path.isfile(song.path)]
 
     def write_soon(self) -> None:
         """Bring the playlist files up to date in a moment, in the background."""
@@ -486,12 +525,11 @@ class Playlists:
         name, songs = self._files(row)
         self._state.to_phone.send_one(phone, name, songs, row["title"])
 
-    def _all_there(self, row: dict, have: int) -> bool:
+    def _all_there(self, row: dict, name: str, songs: list[tuple[Song, str]]) -> bool:
         """Whether the phone has the whole playlist, as far as is known without asking it."""
         collection = self._state.collection
-        if not have:
+        if not songs:
             return False
-        name, songs = self._files(row)
         for root in collection.phones():
             folders = collection.folders("phone", root)
             same = [folder for folder in folders if _key(without_month(folder)) == _key(without_month(name)) or is_folder_of(folder, row["title"])]

@@ -61,6 +61,12 @@ export const api = {
   playlistsGet: (ids, songs) => call("POST", "/api/playlists/get", { ids, songs }),
   playlistsHang: (id, up) => call("POST", "/api/playlists/hang", { id, up }),
   playlistPlay: (id) => call("POST", "/api/playlists/play", { id }),
+  playlistShow: (id) => call("POST", "/api/playlists/show", { id }),
+  present: (id) => call("GET", `/api/present?id=${encodeURIComponent(id)}`),
+  presentWrap: (card) => call("POST", "/api/present", card),
+  presentStop: () => call("POST", "/api/present/stop"),
+  presentOpen: (folder, what) => call("POST", "/api/present/open", { folder, what }),
+  presents: () => call("GET", "/api/presents"),
   playlistPhone: (id) => call("GET", `/api/playlists/phone?id=${encodeURIComponent(id)}`),
   playlistToPhone: (id, phone) => call("POST", "/api/playlists/phone", { id, phone }),
   playlistsAdd: (link) => call("POST", "/api/playlists/add", { link }),
@@ -92,7 +98,7 @@ export function openEvents(handlers) {
     if (opened) handlers.reconnected?.();
     opened = true;
   };
-  for (const type of ["job", "progress", "spotify", "notice", "pace", "engine", "library", "phone", "playlists", "kept"]) {
+  for (const type of ["job", "progress", "spotify", "notice", "pace", "engine", "library", "phone", "playlists", "kept", "present"]) {
     source.addEventListener(type, (event) => handlers[type]?.(JSON.parse(event.data)));
   }
   return source;

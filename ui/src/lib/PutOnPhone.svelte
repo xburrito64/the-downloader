@@ -41,7 +41,7 @@
   // Look again when songs came in, and when the sending is over.
   let first = true;
   $effect(() => {
-    card.have; app.sending.state;
+    card.have; card.waiting; app.sending.state;
     if (first) { first = false; return; }
     const timer = setTimeout(look, 400);
     return () => clearTimeout(timer);

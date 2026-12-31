@@ -53,7 +53,7 @@ def allowed(url: str) -> bool:
     return any(host == domain or host.endswith("." + domain) for domain in _ALLOWED_DOMAINS)
 
 
-def _kind(data: bytes) -> str | None:
+def kind(data: bytes) -> str | None:
     """Which ffmpeg reader to use. Decided from the file's first bytes, never guessed by ffmpeg.
 
     Letting ffmpeg guess would let a server send a playlist-like file that makes ffmpeg
@@ -84,7 +84,23 @@ def _fetch(url: str) -> bytes | None:
 def picture(url: str) -> bytes | None:
     """A cover in full size, for the file of a song. None when there is none, or when it is no picture."""
     data = _fetch(url) if allowed(url) else None
-    return data if data and _kind(data) in ("jpeg_pipe", "png_pipe") else None
+    return data if data and kind(data) in ("jpeg_pipe", "png_pipe") else None
+
+
+def shrunk(data: bytes, ffmpeg_path: str | None, size: int) -> bytes | None:
+    """A picture as a small square JPEG. None when it cannot be made."""
+    reader = kind(data)
+    if not ffmpeg_path or reader is None:
+        return None
+    crop = f"scale={size}:{size}:force_original_aspect_ratio=increase,crop={size}:{size}"
+    try:
+        result = subprocess.run(
+            [ffmpeg_path, "-v", "error", "-nostdin", "-f", reader, "-i", "pipe:0", "-vf", crop, "-frames:v", "1",
+             "-q:v", "5", "-f", "mjpeg", "pipe:1"],
+            input=data, capture_output=True, timeout=20, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return result.stdout if result.returncode == 0 and kind(result.stdout) == "jpeg_pipe" else None
 
 
 def thumbnail(url: str, ffmpeg_path: str | None, wide: bool = False) -> Path | None:
@@ -106,15 +122,15 @@ def thumbnail(url: str, ffmpeg_path: str | None, wide: bool = False) -> Path | N
         if target.is_file():  # another request made it while this one waited
             return target
         data = _fetch(url)
-        kind = _kind(data) if data else None
-        if kind is None:
+        reader = kind(data) if data else None
+        if reader is None:
             return None
         target.parent.mkdir(parents=True, exist_ok=True)
         temporary = target.with_name(f"{target.stem}.{threading.get_ident()}.tmp")
         crop = f"scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height}"
         try:
             result = subprocess.run(
-                [ffmpeg_path, "-v", "error", "-nostdin", "-y", "-f", kind, "-i", "pipe:0",
+                [ffmpeg_path, "-v", "error", "-nostdin", "-y", "-f", reader, "-i", "pipe:0",
                  "-vf", crop, "-frames:v", "1", "-q:v", "4", "-f", "mjpeg", str(temporary)],
                 input=data, capture_output=True, timeout=20,
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
