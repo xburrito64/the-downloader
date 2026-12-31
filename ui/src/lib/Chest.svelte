@@ -42,6 +42,7 @@
       <b>{kept.problem && kept.total > kept.files ? `${kept.files} of ${plural(kept.total, "playlist")} saved` : `${plural(kept.files, "playlist")} kept safe`}</b>
       <small>{kept.songs ? `${many(kept.songs)} songs. ` : ""}As song lists in your {app.settings?.music_dir ? "music" : "download"} folder.{kept.problem ? "" : " They are brought up to date whenever the app looks for new songs."}</small>
       {#if kept.problem}<small class="bad">It stopped on the way: {kept.problem}</small>{:else if kept.missed}<small class="bad">{plural(kept.missed, "playlist")} could not be read this time.</small>{/if}
+      {#if kept.hollow?.length}<small>{kept.hollow.length === 1 ? `“${kept.hollow[0]}” has` : `${kept.hollow.length} playlists have`} nothing to save: the songs in it are not on Spotify any more.</small>{/if}
       <span class="do"><button class="link" onclick={() => attempt(api.listsShow)}>Show them</button>{#if kept.problem || kept.missed}<button class="link" disabled={busy} onclick={start}>Go on</button>{/if}</span>
     {:else}
       <b>Keep your playlists safe</b>

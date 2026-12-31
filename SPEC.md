@@ -1776,6 +1776,6 @@ Wanted by the owner after the first try: open a playlist, click **Put on my phon
 - Artists with a comma in the name ("Tyler, The Creator", "Earth, Wind & Fire") were cut at the comma and often not found. This also helps ordinary Spotify songs.
 - A song list may come from somebody else. Titles that a spreadsheet would run as a formula are made harmless when written, and covers are only fetched from the known picture servers, without following them elsewhere.
 
-**What was tested.** 162 checks. A pretend Spotify with 142 playlists and 16,707 songs, including one that stops answering halfway. Three real songs from a plain list and from the search, downloaded without any Spotify login: right recording, album and cover. At rest the page is as light as before.
+**What was tested.** 164 checks. A pretend Spotify with 142 playlists and 16,707 songs, including one that stops answering halfway. Three real songs from a plain list and from the search, downloaded without any Spotify login: right recording, album and cover. At rest the page is as light as before.
 
-**Not done yet.** Saving the real playlists is the owner's click, so it has only run against the pretend Spotify.
+**First real use:** the owner saved 155 playlists with 9,929 songs. The chest said that one more could not be read. It was a playlist whose three songs were all removed from Spotify, names included, so there was nothing to save. That is no failure, and the chest now says it that way instead of offering to try again. With that, stage 5 is in the app.

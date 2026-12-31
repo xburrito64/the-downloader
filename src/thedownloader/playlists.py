@@ -44,7 +44,8 @@ class Playlists:
         self.problem = ""  # why the last look did not work, written for the user
         self.start_delay, self.pause, self.calm = _START_DELAY, _PAUSE, _CALM
         # How keeping the song lists goes. busy: at it now, "done" of "total" playlists. missed: could not be read.
-        self.keeping = {"busy": False, "done": 0, "total": 0, "songs": 0, "missed": 0, "problem": "", "last": ""}
+        # hollow: names of those that were read, but every song in them is gone from Spotify.
+        self.keeping = {"busy": False, "done": 0, "total": 0, "songs": 0, "missed": 0, "hollow": [], "problem": "", "last": ""}
 
     # ---- looking -----------------------------------------------------------
 
@@ -142,7 +143,7 @@ class Playlists:
         more), what is known is written all the same."""
         rows = [row for row in self._store.lists() if row["provider"] == "spotify" and row["total"]]
         named: dict[str, int] = {}
-        self.keeping = {"busy": True, "done": 0, "total": len(rows), "songs": 0, "missed": 0, "problem": self.problem, "last": ""}
+        self.keeping = {"busy": True, "done": 0, "total": len(rows), "songs": 0, "missed": 0, "hollow": [], "problem": self.problem, "last": ""}
         self._tell_keeping()
         failed = 0
         for row in sorted(rows, key=lambda row: row["source_id"]):  # so that of two with one name each keeps its file
@@ -167,7 +168,8 @@ class Playlists:
                 self.keeping |= {"problem": f"The lists could not be written ({exc.strerror or exc})."}
                 return
             self.keeping = {**self.keeping, "done": self.keeping["done"] + 1, "songs": self.keeping["songs"] + len(row["items"]),
-                            "missed": self.keeping["missed"] + (not row["items"]), "last": f"spotify:{row['source_id']}"}
+                            "missed": self.keeping["missed"] + (not row["items"] and not row["read_at"]),
+                            "hollow": self.keeping["hollow"] + ([row["title"]] if row["read_at"] and not row["items"] else []), "last": f"spotify:{row['source_id']}"}
             self._tell_keeping()
 
     def load(self, resolved: Resolved, unwanted: list[str] | None = None) -> dict:

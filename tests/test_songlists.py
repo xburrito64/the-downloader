@@ -132,6 +132,15 @@ class Lists(_Living):
         self.look()
         self.assertEqual(len(songlists.read("x", (self.folder_of_lists / "Jam.csv").read_bytes())[0].items), 62)
 
+    def test_a_playlist_whose_songs_are_all_gone_is_no_failure(self):
+        entry = self.spotify._entry
+        self.spotify._entry = lambda number, key="item": {key: None} if number > 900 else entry(number, key)
+        self.spotify.put("Jam", 1, 2, 901)
+        self.spotify.put("Old", 902, 903, 904)
+        self.keep()
+        kept = self.call("GET", "/api/playlists")[1]["kept"]
+        self.assertEqual((kept["files"], kept["missed"], kept["hollow"], kept["problem"]), (1, 0, ["Old"], ""))
+
     def test_when_spotify_is_gone(self):
         jam = self.spotify.put("Jam", 1, 2, 3)
         self.spotify.put("Other", 4)
