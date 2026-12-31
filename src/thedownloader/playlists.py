@@ -11,6 +11,7 @@ with every look. Then all of them are read, also those that are not on this PC.
 Two rules: nothing is ever deleted here, and nothing is downloaded without being asked for.
 """
 
+import hashlib
 import json
 import os
 import threading
@@ -18,8 +19,9 @@ import time
 from dataclasses import asdict, replace
 from pathlib import Path
 
-from . import naming, orderfiles, paths, songlists, spotify_auth
+from . import covers, naming, orderfiles, paths, songlists, spotify_auth
 from .collection import Song, _Index, _key, is_folder_of
+from .lyrics import beside
 from .providers.base import Item, ProviderError, Resolved
 from .providers.spotify import LIKED
 from .putaway import without_month
@@ -27,6 +29,8 @@ from .putaway import without_month
 LOOK_AGAIN_AFTER = 30 * 60  # seconds: opening the app again soon after does not look again
 _START_DELAY = 4.0  # the window opens first
 _PAUSE = 0.12  # between two playlists, to be easy on Spotify
+PICTURE = "folder.jpg"  # the name Windows looks for
+_PICTURES = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp"}
 _CALM = 0.4  # the same while all of them are read
 
 
@@ -52,6 +56,7 @@ class Playlists:
         self.write_delay = 1.5  # many songs can arrive in one moment
         self._writer: threading.Thread | None = None
         self._unwritten = False
+        self._no_cover: set[str] = set()  # addresses that gave no picture
         state.to_phone.orders = self.orders
         # How keeping the song lists goes. busy: at it now, "done" of "total" playlists. missed: could not be read.
         # hollow: names of those that were read, but every song in them is gone from Spotify.
@@ -347,7 +352,7 @@ class Playlists:
         shelf = next((group for group in state.put_away.waiting(look=False) if group["playlist"] == (row["provider"], row["source_id"])
                       or group["id"].casefold() == f"{'youtube' if row['provider'] == 'youtube' else 'spotify'}/{folder}".casefold()), None) if waiting else None
         return {"folder": shelf["to"] if shelf else home.name if home else folder, "new": bool(shelf and shelf["new"]), "home": sum(song.place == "music" for song, _way in songs),
-                "waiting": len(waiting), "songs": sorted(waiting, key=str.casefold)[:200], "shelf": shelf["id"] if shelf else "",
+                "waiting": len(waiting), "lyrics": sum(beside(song.path).is_file() for song, _way in songs) if state.settings.lyrics else None, "songs": sorted(waiting, key=str.casefold)[:200], "shelf": shelf["id"] if shelf else "",
                 "ready": shelf["count"] if shelf else 0, "stuck": shelf["stuck"] if shelf else 0,
                 "phone": sum(state.queue.look_up(item, row["mode"], homes)[1] is None for item in have)}
 
@@ -421,9 +426,13 @@ class Playlists:
         self._state.collection.refresh()
         return row, [song for song, _way in self._in_order(row, self._files(row)[1]) if os.path.isfile(song.path)]
 
+    @property
+    def _writes(self) -> bool:
+        return self._state.settings.playlist_files or self._state.settings.folder_covers
+
     def write_soon(self) -> None:
-        """Bring the playlist files up to date in a moment, in the background."""
-        if not self._state.settings.playlist_files or self._closing.is_set():
+        """Bring the playlist files and the covers up to date in a moment, in the background."""
+        if not self._writes or self._closing.is_set():
             return
         with self._lock:
             self._unwritten = True
@@ -441,12 +450,12 @@ class Playlists:
             self.write_files()
 
     def write_files(self) -> int:
-        """Write the playlist file of each playlist that has a folder on this PC: in the music folder, or in the
+        """Write the playlist file and the cover, whichever is wanted, of each playlist that has a folder on this PC: in the music folder, or in the
         download folder when there is no music folder. How many were written."""
         state, collection = self._state, self._state.collection
         on_tree, written = self._on_tree(), 0
         for row in self._listed():
-            if not state.settings.playlist_files or self._closing.is_set():
+            if not self._writes or self._closing.is_set():
                 break
             if not on_tree(row):
                 continue
@@ -460,12 +469,38 @@ class Playlists:
                      if name.casefold() == place.name.casefold() for song in inside]
             if not songs:
                 continue
-            name, data, list_id = self._file(row, self._in_order(row, songs))
             try:
-                written += orderfiles.save(place / name, data, list_id)
+                if state.settings.folder_covers:
+                    written += self._put_cover(row, place)
+                if state.settings.playlist_files:
+                    name, data, list_id = self._file(row, self._in_order(row, songs))
+                    written += orderfiles.save(place / name, data, list_id)
             except OSError:
                 continue  # a player has it open, or the folder was renamed right now: the next time does it
         return written
+
+    def _put_cover(self, row: dict, place: Path) -> bool:
+        """Put a playlist's cover into its folder. Windows shows it on the folder then. True when it is new there.
+        A folder with a picture that is not from the app is left alone."""
+        url, file = row["cover_url"], place / PICTURE
+        note = f"cover of {row['provider']}:{row['source_id']}"
+        noted, _, mark = self._store.note(note).partition(" ")
+        there = file.exists()
+        if not url or url in self._no_cover or (there and noted == url):
+            return False
+        if there and hashlib.sha1(file.read_bytes()).hexdigest() != mark:
+            return False
+        if any(other.suffix.lower() in _PICTURES and other.name.lower() != PICTURE for other in place.iterdir()):
+            return False
+        data = covers.picture(url)
+        if data and (row["provider"] == "youtube" or covers.kind(data) != "jpeg_pipe"):  # wide, or no .jpg
+            data = covers.shrunk(data, self._state.ffmpeg_path, 640)
+        if not data:
+            self._no_cover.add(url)  # not again before the app is opened anew
+            return False
+        orderfiles.put(file, data)
+        self._store.set_note(note, f"{url} {hashlib.sha1(data).hexdigest()}")
+        return True
 
     def orders(self):
         """For the phone: a function that makes the playlist file for one folder with these songs, or None."""
@@ -515,7 +550,7 @@ class Playlists:
         for phone, folder in (sender.phones() if songs else {}).items():
             shelf = sender.one(folder, name, songs, row["title"])
             if shelf:
-                found.append({"phone": phone, **{key: shelf[key] for key in ("to", "new", "count", "there", "cloud", "late", "becomes")}, "order": bool(shelf["order"])})
+                found.append({"phone": phone, **{key: shelf[key] for key in ("to", "new", "count", "there", "cloud", "late", "becomes", "words")}, "order": bool(shelf["order"])})
         return {"known": bool(self._state.collection.phones()), "songs": len(songs), "phones": found}
 
     def to_phone(self, list_id: str, phone: str) -> None:

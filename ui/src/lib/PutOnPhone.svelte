@@ -26,11 +26,12 @@
   const mine = $derived(app.phoneFor[id]);          // where this playlist was sent to since the app opened
   const round = $derived(mine && mine.phone === app.sending.phone ? app.sending.folders?.[mine.to] : null);
   const sending = $derived(app.sending.state === "sending" && round && round[0] < round[1] ? round : null);
+  const words = $derived(app.sending.state === "sending" && !sending && mine?.phone === app.sending.phone && app.sending.words[0] < app.sending.words[1] ? app.sending.words : null);
   const elsewhere = $derived(app.sending.state === "sending" && phone && app.sending.phone !== phone.phone);
   const quiet = $derived(Boolean(round && app.sending.state === "done" && app.sending.problem && (phone?.count || phone?.late)));
   const stayed = $derived(round && app.sending.state === "done" ? app.sending.stayed : []);
-  const whole = $derived(Boolean(phone && !phone.count && !phone.late && !phone.becomes && !phone.order && phone.there));
-  const face = $derived(sending ? "awake" : !phone || quiet ? "shut" : whole ? "glad" : "awake");
+  const whole = $derived(Boolean(phone && !phone.count && !phone.late && !phone.becomes && !phone.order && !phone.words && phone.there));
+  const face = $derived(sending || words ? "awake" : !phone || quiet ? "shut" : whole ? "glad" : "awake");
   const level = $derived.by(() => {
     if (sending) return Math.round(13 * sending[0] / sending[1]);
     if (!phone) return 0;
@@ -84,6 +85,10 @@
         <b>Going to your phone</b>
         <small>{sending[0]} of {plural(sending[1], "song")} arrived</small>
         <button class="link" onclick={() => attempt(api.phoneStop)}>Stop</button>
+      {:else if words}
+        <b>Now the lyrics</b>
+        <small>{words[0]} of {words[1]} arrived</small>
+        <button class="link" onclick={() => attempt(api.phoneStop)}>Stop</button>
       {:else if !phone}
         <b>Your phone is not connected</b>
         <small>Turn it on. It should show up on the left in the Explorer.</small>
@@ -95,10 +100,11 @@
           </span>
         {/if}
         {#if quiet}<b>Your phone went quiet</b>{/if}
-        {#if phone.count || phone.becomes || phone.order}
-          <button class="key" disabled={busy || elsewhere} onclick={send}>{busy ? "Starting" : !phone.count ? (phone.becomes ? "Update the month" : "Send the playlist file") : quiet ? "Send the rest" : "Put on my phone"}</button>
+        {#if phone.count || phone.becomes || phone.order || phone.words}
+          <button class="key" disabled={busy || elsewhere} onclick={send}>{busy ? "Starting" : !phone.count ? (phone.words ? "Send the lyrics" : phone.becomes ? "Update the month" : "Send the playlist file") : quiet ? "Send the rest" : "Put on my phone"}</button>
           <small>
-            {#if !phone.count && !phone.becomes}The songs are there. The file tells the phone their order.
+            {#if !phone.count && phone.words}The songs are there. Lyrics for {plural(phone.words, "song")} are new.
+            {:else if !phone.count && !phone.becomes}The songs are there. The file tells the phone their order.
             {:else if !phone.count}{phone.to} becomes {phone.becomes.slice(phone.becomes.lastIndexOf("["))}.
             {:else if phone.new}{plural(phone.count, "song")}, into a new folder: <em>{phone.to}</em>
             {:else}{phone.there ? `${phone.count} more ${phone.count === 1 ? "song" : "songs"}` : plural(phone.count, "song")}, into <em>{phone.to}</em>{/if}
@@ -109,7 +115,7 @@
           <small>{phone.there === 1 ? "The song is" : `All ${phone.there} songs are`} in <em>{phone.to}</em></small>
           {#if mine && app.sending.listed}<small>Its playlist file too. In Samsung Music: Settings, Manage playlists, Import playlists.</small>{/if}
         {/if}
-        {#if phone.late && !phone.count && !phone.becomes && !phone.order}
+        {#if phone.late && !phone.count && !phone.becomes && !phone.order && !phone.words}
           <b>Almost there</b>
           <small>{plural(phone.late, "song")} {phone.late === 1 ? "is" : "are"} still on the way. Turn the phone's screen on if it takes long.</small>
           <button class="link" disabled={looking} onclick={look}>{looking ? "Looking" : "Look again"}</button>

@@ -16,12 +16,12 @@
     if (!answer) return close();
     found = answer;
     // What the phone already has is kept up to date. A folder it does not have is most likely not wanted there.
-    pick = Object.fromEntries(answer.shelves.map((shelf) => [shelf.title, !shelf.new && Boolean(shelf.count || shelf.becomes || shelf.order)]));
+    pick = Object.fromEntries(answer.shelves.map((shelf) => [shelf.title, !shelf.new && Boolean(shelf.count || shelf.becomes || shelf.order || shelf.words)]));
   }
   $effect(() => { untrack(() => look()); });
 
-  const open = $derived((found?.shelves ?? []).filter((shelf) => shelf.count || shelf.becomes || shelf.order));
-  const whole = $derived((found?.shelves ?? []).filter((shelf) => !shelf.count && !shelf.late && !shelf.becomes && !shelf.order).length);
+  const open = $derived((found?.shelves ?? []).filter((shelf) => shelf.count || shelf.becomes || shelf.order || shelf.words));
+  const whole = $derived((found?.shelves ?? []).filter((shelf) => !shelf.count && !shelf.late && !shelf.becomes && !shelf.order && !shelf.words).length);
   const late = $derived(sending ? 0 : found?.late ?? 0);
   const chosen = $derived(open.filter((shelf) => pick[shelf.title]));
   const count = $derived(chosen.reduce((sum, shelf) => sum + shelf.count, 0));
@@ -29,7 +29,8 @@
   const now = $derived(app.sending);
   const sending = $derived(now.state === "sending");
   const rest = $derived(now.total - now.sent - now.late - now.stayed.length);
-  const all = $derived(seen && now.state === "done" && !now.problem && !now.late && rest === 0 && !now.stayed.length && (now.sent > 0 || now.renamed.length > 0 || now.listed > 0));
+  const all = $derived(seen && now.state === "done" && !now.problem && !now.late && rest === 0 && !now.stayed.length && (now.sent > 0 || now.renamed.length > 0 || now.listed > 0 || now.words[0] > 0));
+  const singing = $derived(now.words[1] > 0 && now.sent >= now.total);   // the songs are there, the lyrics follow
 
   let closer = $state();
   $effect(() => closer?.focus());   // so Enter closes it too
@@ -72,6 +73,7 @@
       <p class="for">{#if now.sent}{now.sent === 1 ? "The song is" : `All ${now.sent} songs are`} on <b>{now.phone}</b> now.{:else}<b>{now.phone}</b> is up to date.{/if}</p>
       {#each now.renamed as folder (folder.is)}<small>{folder.was} is now called <b>{folder.is}</b></small>{/each}
       {#each now.kept as name (name)}<small>The phone kept the old name <b>{name}</b>. You can change it on the phone.</small>{/each}
+      {#if now.words[0]}<small>{now.sent ? "With lyrics for" : "Lyrics came for"} {plural(now.words[0], "song")}. In Samsung Music, tap the <b>bottom left corner of the cover</b>.</small>{/if}
       {#if now.listed}<small>{now.listed === 1 ? "The playlist file is" : `${now.listed} playlist files are`} there too. In Samsung Music: <b>Settings, Manage playlists, Import playlists</b>.</small>{/if}
       <button class="big" bind:this={closer} onclick={close}>Close</button>
       <button class="again" onclick={more}>Send another folder</button>
@@ -79,17 +81,19 @@
     {:else}
     <div class="top">
       <div>
-        <h2 id="phone-title">{!seen ? "To the phone" : sending ? "Sending" : now.problem ? "The phone went quiet" : now.sent && !rest ? "On your phone" : now.sent ? "Stopped" : "Nothing was sent"}</h2>
+        <h2 id="phone-title">{!seen ? "To the phone" : sending ? "Sending" : now.problem ? "The phone went quiet" : now.sent && !rest ? "On your phone" : now.sent || now.words[0] ? "Stopped" : "Nothing was sent"}</h2>
         <p class="for">
-          {#if seen}{now.sent} of {plural(now.total, "song")} {now.sent === 1 ? "has" : "have"} arrived on <b>{now.phone}</b>.
-          {:else if found?.phone}Songs from your music folder that are not on <b>{found.phone}</b> yet.{/if}
+          {#if seen && singing}Lyrics for {now.words[0]} of {plural(now.words[1], "song")} have arrived on <b>{now.phone}</b>.
+          {:else if seen}{now.sent} of {plural(now.total, "song")} {now.sent === 1 ? "has" : "have"} arrived on <b>{now.phone}</b>.
+          {:else if found?.phone}What your music folder has and is not on <b>{found.phone}</b> yet.{/if}
         </p>
       </div>
       <button class="key" onclick={close}>Close</button>
     </div>
 
     {#if seen}
-      {#if now.total}<div class="bar" role="progressbar" aria-valuenow={now.sent} aria-valuemin="0" aria-valuemax={now.total} aria-label="Songs that have arrived"><i style:width="{now.total ? (now.sent / now.total) * 100 : 0}%"></i></div>{/if}
+      {#if singing}<div class="bar" role="progressbar" aria-valuenow={now.words[0]} aria-valuemin="0" aria-valuemax={now.words[1]} aria-label="Lyrics that have arrived"><i style:width="{now.words[0] / now.words[1] * 100}%"></i></div>
+      {:else if now.total}<div class="bar" role="progressbar" aria-valuenow={now.sent} aria-valuemin="0" aria-valuemax={now.total} aria-label="Songs that have arrived"><i style:width="{now.total ? (now.sent / now.total) * 100 : 0}%"></i></div>{/if}
       {#if !sending && now.late}
         {@render waiting(now.late)}
       {/if}
@@ -126,7 +130,7 @@
           <li>
             <button class="shelf" class:off={!pick[shelf.title]} aria-pressed={Boolean(pick[shelf.title])} onclick={() => (pick[shelf.title] = !pick[shelf.title])}>
               <i class="tick"></i>
-              <span class="what"><b>{shelf.title}</b><small>{shelf.count ? plural(shelf.count, "song") + (shelf.new ? "" : " to send") : shelf.order ? "The playlist file" : "No new songs"}</small></span>
+              <span class="what"><b>{shelf.title}</b><small>{shelf.count ? plural(shelf.count, "song") + (shelf.new ? "" : " to send") + (shelf.words ? `, lyrics for ${shelf.words}` : "") : shelf.words ? `Lyrics for ${plural(shelf.words, "song")}` : shelf.order ? "The playlist file" : "No new songs"}</small></span>
               <svg class="arrow" viewBox="0 0 32 20" aria-label="goes to"><path d="M0 8h20V2h4v4h4v2h4v4h-4v2h-4v4h-4v-6H0z"/></svg>
               <span class="what"><b>{shelf.to}</b><small class:new={shelf.new}>{shelf.new ? "New folder" : `${shelf.there} already there`}{#if shelf.becomes}, <b class="new">becomes {shelf.becomes.slice(shelf.becomes.lastIndexOf("["))}</b>{/if}</small></span>
             </button>
@@ -136,7 +140,7 @@
       {#if late}{@render waiting(late)}{/if}
       {#if whole}<p class="for">{plural(whole, "folder")} {whole === 1 ? "is" : "are"} complete on the phone.</p>{/if}
       <div class="end">
-        <span class="for">{cloud ? `${cloud} of them ${cloud === 1 ? "comes" : "come"} out of the cloud first, so this takes longer. ` : ""}{!chosen.length ? "Pick the folders that should go there." : count ? "The app can't delete anything on the phone, so look before you send." : chosen.some((shelf) => shelf.order) ? "Only the playlist file goes there. The songs stay as they are." : "Only the month in the name changes. The songs stay as they are."}</span>
+        <span class="for">{cloud ? `${cloud} of them ${cloud === 1 ? "comes" : "come"} out of the cloud first, so this takes longer. ` : ""}{!chosen.length ? "Pick the folders that should go there." : count ? "The app can't delete anything on the phone, so look before you send." : chosen.some((shelf) => shelf.words) ? "Only the lyrics go there. The songs stay as they are." : chosen.some((shelf) => shelf.order) ? "Only the playlist file goes there. The songs stay as they are." : "Only the month in the name changes. The songs stay as they are."}</span>
         <button class="big" onclick={go} disabled={!chosen.length || busy}>{busy ? "Starting" : count || !chosen.length ? `Send ${count || ""}` : "Update"}</button>
       </div>
     {/if}

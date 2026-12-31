@@ -96,6 +96,11 @@
     loadLists();
   }
 
+  // Lyrics: how many songs have them, also while it is looking.
+  $effect(() => { api.lyrics().then((now) => (app.lyrics = now), () => {}); });
+  const words = $derived(app.lyrics);
+  const number = (count) => count.toLocaleString("en");
+
   async function browse() {
     const folder = await windowApi()?.choose_folder();
     if (folder) draft.output_dir = folder;
@@ -180,6 +185,38 @@
           <span class="hint">A small .m3u file that tells other players the order the songs have on Spotify. It also goes along to the phone. There, Samsung Music takes it over with Settings, Manage playlists, Import playlists.</span>
         </span>
       </div>
+      <div class="field">
+        <span>Playlist cover in each playlist's folder</span>
+        <span class="line wrap">
+          <span class="seg" role="group" aria-label="Playlist cover in each playlist's folder">
+            <button aria-pressed={app.settings.folder_covers} onclick={() => set("folder_covers", true)}>In each folder</button>
+            <button aria-pressed={!app.settings.folder_covers} onclick={() => set("folder_covers", false)}>Off</button>
+          </span>
+          <span class="hint">The cover looks out of the folder in the Explorer, and changes when it changes on Spotify. A folder with a picture of your own in it is left alone. Covers stay on this PC and don't go to the phone.</span>
+        </span>
+      </div>
+    </section>
+
+    <section>
+      <h2>Lyrics</h2>
+      <div class="field">
+        <span>Lyrics for my songs</span>
+        <span class="line wrap">
+          <span class="seg" role="group" aria-label="Lyrics for my songs">
+            <button aria-pressed={app.settings.lyrics} onclick={() => set("lyrics", true)}>Beside each song</button>
+            <button aria-pressed={!app.settings.lyrics} onclick={() => set("lyrics", false)}>Off</button>
+          </span>
+          <span class="hint">A small .lrc file beside each song. Music players read it and light up the line being sung. They move along with Put away and to the phone. In Samsung Music, tap the bottom left corner of the cover.</span>
+        </span>
+      </div>
+      {#if words?.songs && (app.settings.lyrics || words.have)}
+        <div class="sung" aria-live="polite">
+          <div class="bar" class:looking={words.busy}><i style:width="{words.have / words.songs * 100}%"></i></div>
+          <b>{number(words.have)} of {number(words.songs)} songs have lyrics</b>
+          <span class="hint">{!app.settings.lyrics ? "" : words.busy ? (words.total ? `Looking for the others, ${number(words.done)} of ${number(words.total)}. You can go on using the app.` : "") : words.problem || (words.have < words.songs ? "For the others there are none yet. The app looks again after two months." : "")}</span>
+        </div>
+      {/if}
+      <p class="hint">They come from lrclib.net, a free collection. It is told the title, artist and length of each song, nothing about you. Spotify's rules for apps don't allow lyrics together with its songs, so in the worst case Spotify could shut the app out. Your songs would stay.</p>
     </section>
 
     <section>
@@ -402,4 +439,8 @@
   .news { display: grid; gap: 10px; background: var(--raised); border-radius: var(--r-m); padding: 14px 16px; box-shadow: 0 4px 0 var(--edge); }
   .news b { font: 400 24px/1.1 var(--font-display); color: var(--accent); }
   .news ul { margin: 0; padding-left: 20px; display: grid; gap: 2px; font-size: 14px; color: var(--ink-soft); }
+  .sung { display: grid; grid-template-columns: 160px auto minmax(0, 1fr); gap: 4px 14px; align-items: center; }
+  .sung .bar { height: 12px; background: var(--edge); border-radius: 6px; overflow: hidden; }
+  .sung .bar i { display: block; height: 100%; background: var(--good); transition: width 300ms; }
+  .sung .looking i { background: var(--accent); }
 </style>

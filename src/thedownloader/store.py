@@ -52,6 +52,8 @@ CREATE TABLE IF NOT EXISTS files (
 );
 -- Playlists and albums that were downloaded, known by their ID, so a new name changes nothing.
 CREATE TABLE IF NOT EXISTS notes (name TEXT PRIMARY KEY, value TEXT NOT NULL);  -- small things to remember
+-- Words of songs (lyrics.py), "" when there are none. Only a memory of what was asked.
+CREATE TABLE IF NOT EXISTS words (song TEXT PRIMARY KEY, text TEXT NOT NULL, asked_at REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS playlists (
     provider  TEXT NOT NULL,
     source_id TEXT NOT NULL,
@@ -493,6 +495,16 @@ class Store:
     def set_note(self, name: str, value: str) -> None:
         with self._lock:
             self._db.execute("INSERT OR REPLACE INTO notes (name, value) VALUES (?, ?)", (name, value))
+
+    def words(self, song: str) -> tuple[str, float] | None:
+        """The words of a song and when they were asked for. None when they never were."""
+        with self._lock:
+            row = self._db.execute("SELECT text, asked_at FROM words WHERE song = ?", (song,)).fetchone()
+        return (row["text"], row["asked_at"]) if row else None
+
+    def set_words(self, song: str, text: str) -> None:
+        with self._lock:
+            self._db.execute("INSERT OR REPLACE INTO words (song, text, asked_at) VALUES (?, ?, ?)", (song, text, time.time()))
 
     def lists(self) -> list[dict]:
         """My playlists that are there now, in their order."""

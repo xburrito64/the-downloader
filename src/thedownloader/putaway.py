@@ -20,6 +20,7 @@ from pathlib import Path
 
 from .collection import UNFINISHED, Collection, _is_in
 from .config import Settings
+from .lyrics import beside
 from .providers.base import Item
 
 LOOSE = "Songs"  # the folder in the music folder for songs that belong to no playlist
@@ -142,6 +143,7 @@ class PutAway:
                     if why and why != _SAME:
                         stayed.append({"title": Path(old).stem, "why": why})
                         continue
+                    _words_along(old, new)
                     done.append((old, new))
                     if why != _SAME:  # the one that was in the music folder before is not ours to take back
                         ours.append((old, new))
@@ -189,6 +191,7 @@ class PutAway:
                 if why and why != _SAME:
                     stayed.append({"title": Path(new).stem, "why": why})
                 else:
+                    _words_along(new, old)
                     back.append((new, old))
             self._last = []
             for folder in {str(Path(new).parent) for new, _old in back}:
@@ -235,6 +238,13 @@ def _move(old: str, new: str) -> str:
         return "It is not there any more."
     except OSError as exc:
         return f"It could not be moved ({exc.strerror or exc})."
+
+
+def _words_along(old: str, new: str) -> None:
+    """A song's lyrics go where the song goes."""
+    words = beside(old)
+    if words.is_file():
+        _move(str(words), str(beside(new)))
 
 
 def _remove_empty(folder: str) -> None:

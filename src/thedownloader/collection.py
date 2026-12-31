@@ -75,8 +75,9 @@ def _first_folder(path: str, root: str | Path) -> str:
     return first if more else ""
 
 
-def _list(folder: Path, place: str, without: Path | None = None) -> dict[str, Song] | None:
-    """Every song in a folder and the folders in it. None when the folder is not there."""
+def _list(folder: Path, place: str, without: Path | None = None, words: set[str] | None = None) -> dict[str, Song] | None:
+    """Every song in a folder and the folders in it. None when the folder is not there.
+    words: takes in where lyrics are."""
     found: dict[str, Song] = {}
     todo = [str(folder)]
     first = True
@@ -90,6 +91,8 @@ def _list(folder: Path, place: str, without: Path | None = None) -> dict[str, So
                         if entry.is_dir():
                             if without is None or os.path.normcase(entry.path) != os.path.normcase(str(without)):
                                 todo.append(entry.path)
+                        elif words is not None and entry.name.lower().endswith(".lrc"):
+                            words.add(os.path.normcase(entry.path))
                         elif Path(entry.name).suffix.lower() in AUDIO and UNFINISHED not in entry.name:
                             info = entry.stat()
                             found[os.path.normcase(entry.path)] = Song(

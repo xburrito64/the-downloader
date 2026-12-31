@@ -91,7 +91,7 @@ These apply to every milestone.
 - Reading public Spotify playlists from other people (would need a separate method that reads Spotify's public pages and can break).
 - ~~Downloading my Spotify "Liked Songs".~~ Built, see "The lantern tree" below.
 - ~~Sync a Spotify playlist: re-check it and only download new tracks.~~ Built, see "The lantern tree" below.
-- Lyrics embedding.
+- ~~Lyrics embedding.~~ Built as a file beside each song, see "Lyrics and covers" below.
 - Built-in player for downloaded files.
 - Theme options and a more customised look.
 - A button to update yt-dlp from inside the app.
@@ -1798,7 +1798,7 @@ Wanted by the owner after the first try: open a playlist, click **Put on my phon
 - **What else is in the folder comes at the end.** It was put there on purpose. Songs that left the playlist are not in the file; the songs themselves stay.
 - **The app only changes files it wrote.** They carry a line with the playlist's ID. Somebody's own `.m3u` is left alone.
 - **On the phone nothing is deleted for it.** What is in the file changes, and a new name is given to the same file.
-- **No lyrics.** Spotify's rules name them as something not to combine with its data.
+- **No lyrics.** Spotify's rules name them as something not to combine with its data. (Changed later, see "Lyrics and covers".)
 
 **What was tested.** 170 checks, six of them new. Media Player and VLC for real, with silent songs. The phone only as a pretend one.
 
@@ -1859,4 +1859,21 @@ Wrapped presents lie under the lantern tree until their folder is moved away.
 
 **How long it takes.** About 2 seconds. In the first version it took 8 to 10, and that was too long: YouTube hands out its best sound only some 5 seconds after it was asked, and reading the details took 3 more. For hearing, the app now asks for a version (128 kbit/s) that comes at once. When a video has none, it goes the usual way. It also begins to load when the mouse rests on "Listen", so part of the wait is over by the click. Real downloads always wait for the best sound, as before.
 
-**Lyrics, looked at but not built.** The owner would like them. Nearly all the music is .opus, and people report that the phone's music app does not show words in those. Spotify's rules also name lyrics as something not to combine with its songs. Tried with made-up words: a .lrc file with the song's name beside the .opus file does work in Samsung Music, and the line being sung lights up. Whether it is built is still open.
+**Lyrics, looked at but not built.** The owner would like them. Nearly all the music is .opus, and people report that the phone's music app does not show words in those. Spotify's rules also name lyrics as something not to combine with its songs. Tried with made-up words: a .lrc file with the song's name beside the .opus file does work in Samsung Music, and the line being sung lights up. Built after that, see the next part.
+
+### Dec 31, 2026: Lyrics and covers
+
+**The wishes.** Words to the songs, on the phone. And the cover of a playlist saved with it.
+
+**Lyrics** (`lyrics.py`) are a small `.lrc` file beside each song, with the same name. Players read it and light up the line being sung. They come from lrclib.net, a free collection without an account.
+
+- **Off at first, and the switch says why.** Spotify's rules for apps don't allow lyrics together with its songs (developer policy, III.5). In the worst case it could shut the app out. The owner knows this and wants them.
+- **A file beside the song, not words inside it.** That is what worked on the phone with .opus files. It also means that no song is ever changed.
+- **A file that is there already stays.** Nothing found is remembered as well, for two months. So 2,000 songs are gone through once, in about 20 to 30 minutes in the background, and later only new ones.
+- **Better none than wrong ones.** The title, artist and length have to fit. An instrumental gets none.
+- **They go along** with Put away, back again, and to the phone, also for songs that are there already. The songs go first. Presents get none: they are given to others.
+- **What the collection is told:** title, artist and length of a song. Nothing about whose it is.
+
+**Covers.** With the second switch, each playlist's cover lies in its folder as `folder.jpg`. Windows shows it looking out of the folder. A new cover on Spotify replaces the one the app saved. A folder with a picture of the owner's own is left alone. Covers don't go to the phone, where they could turn up between the photos.
+
+**What was tested.** Ten real songs with the real collection: eight have words that light up, one is an instrumental, one was made up. Everything else with pretend songs and a pretend phone, 2,011 of them. What Windows shows on a folder was asked from Windows itself. Not tested: words without times in them, and other letters than ours, on the real phone.

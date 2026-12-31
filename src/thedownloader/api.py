@@ -32,6 +32,7 @@ from starlette.staticfiles import StaticFiles
 from . import APP_NAME, config, covers, naming, songlists, spotify_auth, startup, updater
 from .collection import Collection, _is_in
 from .hearing import Hearing
+from .lyrics import Lyrics
 from .mechanic import Trouble
 from .providers import soundcloud
 from .providers.base import ProviderError, Resolved
@@ -156,6 +157,8 @@ class AppState:
         self.to_phone = ToPhone(self.collection, self.hub.publish)
         self.playlists = Playlists(self)
         self.presents = Presents(self, self.hub.publish)
+        self.lyrics = Lyrics(self, self.hub.publish)
+        self.to_phone.lyrics = lambda: self.settings.lyrics
         self.hearing = Hearing(lambda: self.provider("youtube"), self.hub.publish)
         self.mechanic = None  # keeps the engine new; missing in most tests
         self._resolved: OrderedDict[int, tuple[str, Resolved]] = OrderedDict()
@@ -168,6 +171,7 @@ class AppState:
         self.hub.publish(event)
         if event["type"] == "library" or (event["type"] == "job" and event["job"]["status"] == "done"):
             self.playlists.write_soon()
+            self.lyrics.soon()
 
     def use_mechanic(self, mechanic) -> None:
         self.mechanic = self.queue.mechanic = mechanic
@@ -387,8 +391,10 @@ def create_app(state: AppState) -> Starlette:
         state.queue.set_parallel(state.settings.max_parallel_downloads)  # takes effect at once
         if "music_dir" in body or "output_dir" in body:
             state.collection.refresh(force=True)
-        if "playlist_files" in body or "music_dir" in body:
+        if "playlist_files" in body or "folder_covers" in body or "music_dir" in body:
             state.playlists.write_soon()
+        if "lyrics" in body or "music_dir" in body:
+            state.lyrics.soon()
         if "youtube_login" in body or "youtube_cookies_file" in body:
             state.queue.try_now()  # a login may be just what the queue is waiting for
         return asdict(state.settings)
@@ -658,6 +664,9 @@ def create_app(state: AppState) -> Starlette:
             raise ApiError(422, "Paste a link first.")
         return state.playlists.add(link.strip(), _choice(body, "mode", _MODES, "audio"))
 
+    def get_lyrics(_request: Request, _body: dict):
+        return state.lyrics.count()
+
     def get_queue(_request: Request, _body: dict):
         return [job.summary() for job in state.store.list(ACTIVE, limit=5000)]
 
@@ -752,7 +761,7 @@ def create_app(state: AppState) -> Starlette:
         name = wanted if wanted in phones else next(iter(phones), "")
         shelves = state.to_phone.missing(phones[name]) if name else []
         return {"phones": list(phones), "phone": name, "now": state.to_phone.now,
-                "shelves": [{key: shelf[key] for key in ("title", "to", "new", "count", "there", "cloud", "late", "becomes", "order")} for shelf in shelves],
+                "shelves": [{key: shelf[key] for key in ("title", "to", "new", "count", "there", "cloud", "late", "becomes", "order", "words")} for shelf in shelves],
                 # Folders the phone does not have are most likely not wanted there, so they do not count as waiting.
                 "count": sum(shelf["count"] for shelf in shelves if not shelf["new"]),
                 "late": sum(shelf["late"] for shelf in shelves)}
@@ -954,12 +963,14 @@ def create_app(state: AppState) -> Starlette:
         state.queue.start()
         state.collection.start()
         state.playlists.start()
+        state.lyrics.soon()
         if state.mechanic is not None:
             state.mechanic.start()
         yield
         if state.mechanic is not None:
             state.mechanic.close()
         state.hearing.close()
+        state.lyrics.close()
         state.presents.close()
         state.playlists.close()
         state.to_phone.close()
@@ -977,6 +988,7 @@ def create_app(state: AppState) -> Starlette:
         route("/api/resolve/{resolve_id:int}/items/{index:int}/candidates", "GET", candidates),
         route("/api/queue", "POST", add_to_queue, with_body=True),
         route("/api/queue", "GET", get_queue),
+        route("/api/lyrics", "GET", get_lyrics),
         route("/api/queue/pace", "GET", get_pace),
         route("/api/queue/try-now", "POST", try_now),
         route("/api/queue/pause-all", "POST", pause_all),

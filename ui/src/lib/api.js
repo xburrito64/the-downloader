@@ -39,6 +39,7 @@ export const api = {
   spotifyLogout: () => call("POST", "/api/spotify/logout"),
   resolve: (link) => call("POST", "/api/resolve", { link }),
   enqueue: (request) => call("POST", "/api/queue", request),
+  lyrics: () => call("GET", "/api/lyrics"),
   queue: () => call("GET", "/api/queue"),
   pace: () => call("GET", "/api/queue/pace"),
   tryNow: () => call("POST", "/api/queue/try-now"),
@@ -103,7 +104,7 @@ export function openEvents(handlers) {
     if (opened) handlers.reconnected?.();
     opened = true;
   };
-  for (const type of ["job", "progress", "spotify", "notice", "pace", "engine", "library", "phone", "playlists", "kept", "present", "hearing"]) {
+  for (const type of ["job", "progress", "spotify", "notice", "pace", "engine", "library", "phone", "playlists", "kept", "present", "hearing", "lyrics"]) {
     source.addEventListener(type, (event) => handlers[type]?.(JSON.parse(event.data)));
   }
   return source;

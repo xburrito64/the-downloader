@@ -59,6 +59,7 @@
       <small>In {place.folder}. <button class="link" onclick={() => attempt(() => api.playlistShow(id))}>Show it</button>
         {#if result?.moved}<button class="link" disabled={busy} onclick={back}>Take the {result.moved === 1 ? "last one" : `last ${result.moved}`} back</button>{/if}</small>
     {/if}
+    {#if place.lyrics}<small>{place.lyrics >= place.home + place.waiting ? "All of them have lyrics." : `${place.lyrics} of them ${place.lyrics === 1 ? "has" : "have"} lyrics.`}</small>{/if}
     {#if place.phone}<small>{plural(place.phone, "song")} {place.phone === 1 ? "is" : "are"} only on your phone.</small>{/if}
   </div>
 </div>

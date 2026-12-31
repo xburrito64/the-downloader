@@ -231,7 +231,7 @@ class Asking(Together):
         shutil.move(self.downloads / "Jammies", self.music / "Jammies [Nov 2026]")
         found = self.call("GET", "/api/to-phone")[1]
         self.assertEqual((found["phones"], found["phone"], found["count"]), ([NAME], NAME, 2))
-        self.assertEqual(found["shelves"], [{"title": "Jammies [Nov 2026]", "to": "Jammies", "new": False, "count": 2, "there": 0, "cloud": 0, "late": 0, "becomes": "", "order": False}])
+        self.assertEqual(found["shelves"], [{"title": "Jammies [Nov 2026]", "to": "Jammies", "new": False, "count": 2, "there": 0, "cloud": 0, "late": 0, "becomes": "", "order": False, "words": 0}])
         self.assertEqual(self.call("POST", "/api/to-phone", {"phone": NAME, "folders": "Jammies"})[0], 422)
         self.assertEqual(self.call("POST", "/api/to-phone", {"phone": "another", "folders": []})[0], 422)
         self.assertEqual(self.call("POST", "/api/to-phone", {"phone": NAME, "folders": ["Jammies [Nov 2026]"]})[1]["total"], 2)
