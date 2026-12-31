@@ -1,7 +1,8 @@
 <script>
   // Pick another YouTube Music recording for a Spotify song, when the automatic match was wrong or found nothing.
   import Cover from "./Cover.svelte";
-  import { api } from "./api.js";
+  import Hear from "./Hear.svelte";
+  import { api, soundOf } from "./api.js";
   import { app, attempt, notify } from "./state.svelte.js";
   import { duration } from "./format.js";
 
@@ -15,6 +16,7 @@
 
   function look(text) {
     const ask = ++asked;
+    hush();
     found = null;
     problem = "";
     searched = text;
@@ -26,8 +28,57 @@
 
   $effect(() => {
     look("");
-    return () => asked++;
+    return () => {
+      asked++;
+      hush();
+      api.hearStop().catch(() => {});
+    };
   });
+
+  // ---- hearing one before picking it
+  let sound;                              // the one player of this window
+  let heard = $state(null);               // { id, state: "fetching" | "playing" | "paused", at, long, problem }
+  const spots = {};                       // where each one was left, for going back and forth between two
+  const part = $derived(app.hearing?.id === heard?.id ? app.hearing?.part ?? 0 : 0);
+
+  function hush() {
+    if (heard) spots[heard.id] = heard.at;
+    sound?.pause();
+    sound?.removeAttribute("src");
+    heard = null;
+  }
+
+  async function hear(candidate) {
+    const id = candidate.video_id;
+    if (heard?.id === id && !heard.problem) {
+      if (heard.state === "playing") sound.pause();
+      else if (heard.state === "paused") sound.play().catch(() => {});
+      else hush();                        // it was still coming
+      return;
+    }
+    hush();
+    app.hearing = null;
+    heard = { id, state: "fetching", at: 0, long: 0, problem: "" };
+    try {
+      const answer = await api.hear(id);
+      if (!answer.ready || heard?.id !== id || heard.state !== "fetching") return;
+      sound.src = soundOf(id);
+      sound.volume = 0.8;
+      sound.currentTime = spots[id] ?? 0;
+      await sound.play();
+    } catch (error) {
+      if (heard?.id === id && error.name !== "AbortError") heard = { ...heard, state: "paused", problem: error.name === "NotSupportedError" ? "This one can't be played here." : error.message };
+    }
+  }
+
+  function jump(to) {
+    sound.currentTime = heard.at = to;
+    if (heard.state === "paused") sound.play().catch(() => {});
+  }
+  const inBrowser = (candidate) => {
+    sound?.pause();
+    api.listen(candidate.video_id, candidate.kind).catch((error) => notify(error.message, "problem"));
+  };
 
   function submit(event) {
     event.preventDefault();
@@ -59,12 +110,19 @@
 
 <svelte:window onkeydown={keys} />
 
+<audio bind:this={sound} preload="auto"
+  onplay={() => heard && (heard.state = "playing")}
+  onpause={() => heard?.state === "playing" && (heard.state = "paused")}
+  onended={() => { if (heard) { heard.state = "paused"; heard.at = spots[heard.id] = 0; sound.currentTime = 0; } }}
+  ontimeupdate={() => heard && heard.state !== "fetching" && (heard.at = sound.currentTime)}
+  ondurationchange={() => heard && Number.isFinite(sound.duration) && (heard.long = sound.duration)}></audio>
+
 <div class="backdrop" role="presentation" onclick={(event) => event.target === event.currentTarget && close()}>
   <div class="panel" role="dialog" aria-modal="true" aria-labelledby="match-title">
     <div class="top">
       <div>
         <h2 id="match-title">Pick another match</h2>
-        <p class="for"><b>{job.title}</b> by {job.artist || "unknown artist"}{job.status === "done" ? ". The file you have now is replaced." : "."}</p>
+        <p class="for"><b>{job.title}</b> by {job.artist || "unknown artist"}{job.duration_seconds ? `, ${duration(job.duration_seconds)} long` : ""}{job.status === "done" ? ". The file you have now is replaced." : "."}</p>
       </div>
       <button class="key" onclick={close}>Close</button>
     </div>
@@ -86,19 +144,26 @@
     {:else}
       <ul>
         {#each found as candidate (candidate.video_id)}
-          <li>
-            <div class="art"><Cover url={candidate.cover_url || `https://i.ytimg.com/vi/${candidate.video_id}/mqdefault.jpg`} label={candidate.title} wide /></div>
+          {@const on = heard?.id === candidate.video_id ? heard : null}
+          <li class:on>
+            <div class="art"><Cover url={candidate.cover_url || `https://i.ytimg.com/vi/${candidate.video_id}/mqdefault.jpg`} label={candidate.title} wide />
+              {#if on?.state === "playing"}
+                <div class="dance" aria-hidden="true">{#each [0, 1, 2, 3] as i (i)}<svg viewBox="0 0 7 7" width="21" height="21" shape-rendering="crispEdges" style="animation-delay:{-i * 210}ms">
+                  <path fill="#ff7eb6" d="M2 0h3v1h1v1h1v2H0V2h1V1h1z"/><path fill="#fff1dc" d="M2 1h1v1H2zM5 2h1v1H5zM2 4h3v3H2z"/><path fill="#0a0c2c" d="M2 5h1v1H2zM4 5h1v1H4z"/></svg>{/each}</div>
+              {/if}
+            </div>
             <div class="text">
               <h4 title={candidate.title}>{candidate.title}</h4>
               <p>{candidate.artist || "Unknown artist"} · {duration(candidate.duration_seconds)} · {kinds[candidate.kind] || "Video"}</p>
               <p class="fit" class:low={!pasted && candidate.score < 0.6}>{pasted ? "From your link" : `${Math.round(candidate.score * 100)}% fit`}{candidate.chosen ? " · picked before" : ""}</p>
             </div>
-            <button class="key" onclick={() => api.listen(candidate.video_id, candidate.kind).catch((error) => notify(error.message, "problem"))}>Listen</button>
+            <button class="key" onclick={() => hear(candidate)}>{on && !on.problem ? { fetching: "Stop", playing: "Pause", paused: "Go on" }[on.state] : "Listen"}</button>
             <button class="key use" onclick={() => use(candidate)} disabled={busy}>Use this</button>
+            {#if on}<Hear one={{ ...on, part }} long={candidate.duration_seconds} {jump} browser={() => inBrowser(candidate)} />{/if}
           </li>
         {/each}
       </ul>
-      <p class="note small">{pasted ? "" : "Fit is how well the title, artist and length agree with Spotify. "}Listen opens it in your browser. Not here? Search above, or paste a link to any video on YouTube, or to a track on SoundCloud. Only its sound is saved, with the title and cover the song has here.</p>
+      <p class="note small">{pasted ? "" : "Fit is how well the title, artist and length agree with Spotify. "}Not here? Search above, or paste a link to any video on YouTube, or to a track on SoundCloud. Only its sound is saved, with the title and cover the song has here.</p>
     {/if}
   </div>
 </div>
@@ -117,6 +182,12 @@
   .for b { color: var(--ink); }
   ul { list-style: none; margin: 0; padding: 0 6px 6px 0; display: grid; gap: 10px; overflow-y: auto; min-height: 0; }
   li { display: grid; grid-template-columns: 100px minmax(0, 1fr) auto auto; gap: 12px; align-items: center; background: var(--raised); border-radius: var(--r-m); padding: 7px 12px 7px 7px; box-shadow: 0 4px 0 var(--edge); }
+  li .key:not(.use) { min-width: 76px; }
+  .art { position: relative; }
+  .dance { position: absolute; inset: auto 0 0; display: flex; justify-content: space-evenly; align-items: flex-end; height: 34px; overflow: hidden; background: linear-gradient(transparent, rgba(4, 8, 30, .75)); }
+  .dance svg { animation: hop .84s steps(4) infinite alternate; }
+  @keyframes hop { from { transform: translateY(0); } to { transform: translateY(-9px); } }
+  @media (prefers-reduced-motion: reduce) { .dance svg { animation: none; } }
   .text { min-width: 0; }
   h4 { font: 800 15px/1.25 var(--font-body); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .text p { font-size: 13px; color: var(--ink-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

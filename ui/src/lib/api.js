@@ -49,6 +49,8 @@ export const api = {
   matches: (id, query = "") => call("GET", `/api/jobs/${id}/matches${query ? `?q=${encodeURIComponent(query)}` : ""}`),
   rematch: (id, videoId) => call("POST", `/api/jobs/${id}/rematch`, { video_id: videoId }),
   listen: (videoId, kind = "") => call("POST", "/api/listen", { video_id: videoId, kind }),
+  hear: (videoId) => call("POST", "/api/hear", { video_id: videoId }),
+  hearStop: () => call("POST", "/api/hear/stop"),
   putAwayWaiting: () => call("GET", "/api/put-away"),
   putAway: (folders) => call("POST", "/api/put-away", { folders }),
   putAwayUndo: () => call("POST", "/api/put-away/undo"),
@@ -90,6 +92,9 @@ export function coverSrc(url, wide = false) {
   return url ? `/api/cover?u=${encodeURIComponent(url)}${wide ? "&shape=wide" : ""}&token=${token}` : "";
 }
 
+/** Where the sound of a possible match is, once it was fetched. */
+export const soundOf = (id) => `/api/hear/sound?id=${encodeURIComponent(id)}&token=${token}`;
+
 /** Live updates from the engine. The browser reconnects by itself if the stream drops. */
 export function openEvents(handlers) {
   const source = new EventSource(`/api/events?token=${token}`);
@@ -98,7 +103,7 @@ export function openEvents(handlers) {
     if (opened) handlers.reconnected?.();
     opened = true;
   };
-  for (const type of ["job", "progress", "spotify", "notice", "pace", "engine", "library", "phone", "playlists", "kept", "present"]) {
+  for (const type of ["job", "progress", "spotify", "notice", "pace", "engine", "library", "phone", "playlists", "kept", "present", "hearing"]) {
     source.addEventListener(type, (event) => handlers[type]?.(JSON.parse(event.data)));
   }
   return source;

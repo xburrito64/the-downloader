@@ -24,6 +24,7 @@ export const app = $state({
   lists: { lists: [], loaded: false, looking: false, problem: "", logged_in: true, may_liked: true, login_ends: 0, kept: null },
   presents: [],        // presents that still lie here, newest first: { folder, title, to, paper, on, songs }
   wrapping: { state: "", id: "", done: 0, total: 0, failed: [], problem: "" },   // the one that is being wrapped, or was last
+  hearing: null,       // { id, part }: the possible match that is being fetched to be heard
   matchFor: null,      // the Spotify download whose "Pick another match" window is open
   update: null,        // what the last look at GitHub found: { behind, changes, can_update, reason, ... }
   updateChecking: false,
@@ -275,6 +276,7 @@ export async function start() {
       if (event.state === "done") notify(`Your present${event.to ? ` for ${event.to}` : ""} is wrapped. It lies under your tree.`, "good");
       else if (event.problem) notify(event.problem, "problem");
     },
+    hearing: (event) => (app.hearing = event),
     library: () => (touchLists(), app.historyVersion++),   // songs were found, moved or put away
     progress: (event) => (progress[event.id] = event),
     notice: (event) => notify(event.text, event.kind || "info"),   // something the engine wants said, such as a paused queue

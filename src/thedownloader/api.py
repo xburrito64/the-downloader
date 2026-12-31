@@ -31,6 +31,7 @@ from starlette.staticfiles import StaticFiles
 
 from . import APP_NAME, config, covers, naming, songlists, spotify_auth, startup, updater
 from .collection import Collection, _is_in
+from .hearing import Hearing
 from .mechanic import Trouble
 from .providers import soundcloud
 from .providers.base import ProviderError, Resolved
@@ -155,6 +156,7 @@ class AppState:
         self.to_phone = ToPhone(self.collection, self.hub.publish)
         self.playlists = Playlists(self)
         self.presents = Presents(self, self.hub.publish)
+        self.hearing = Hearing(lambda: self.provider("youtube"), self.hub.publish)
         self.mechanic = None  # keeps the engine new; missing in most tests
         self._resolved: OrderedDict[int, tuple[str, Resolved]] = OrderedDict()
         self._next_resolve_id = 1
@@ -789,8 +791,30 @@ def create_app(state: AppState) -> Starlette:
             raise ApiError(422, "Only a finished or failed Spotify song can get another match.")
         return state.store.get(request.path_params["job_id"]).summary()
 
+    def hear(_request: Request, body: dict):
+        """Fetch a possible match, to hear it in the window before picking it."""
+        video_id = body.get("video_id")
+        if not _is_match(video_id):
+            raise ApiError(422, "Not a valid video.")
+        url = video_id if soundcloud.is_track(video_id) else f"https://music.youtube.com/watch?v={video_id}"
+        return {"ready": state.hearing.get(video_id, url)}
+
+    def hear_no_more(_request: Request, _body: dict):
+        state.hearing.close()
+        return {"ok": True}
+
+    async def sound(request: Request):
+        try:
+            check_access(request)
+        except ApiError as exc:
+            return JSONResponse({"detail": exc.detail}, status_code=exc.status)
+        found = state.hearing.file(request.query_params.get("id", ""))  # only what was fetched to be heard
+        if found is None:
+            return Response(status_code=404)
+        return FileResponse(found[0], media_type=found[1], headers={"Cache-Control": "no-store"})
+
     def listen(_request: Request, body: dict):
-        """Open a YouTube Music recording or a SoundCloud track in the browser, to hear it before picking it."""
+        """Open a YouTube Music recording or a SoundCloud track in the browser, to see it too."""
         video_id = body.get("video_id")
         if not _is_match(video_id):
             raise ApiError(422, "Not a valid video.")
@@ -919,7 +943,7 @@ def create_app(state: AppState) -> Starlette:
         # The page itself holds no secrets: the token arrives separately, in the window's address.
         # The policy line forbids the page from loading or contacting anything outside this app.
         policy = ("default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
-                  "font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'")
+                  "font-src 'self'; media-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'")
         return FileResponse(state.ui_dir / "index.html", media_type="text/html",
                             headers={"Cache-Control": "no-cache", "Content-Security-Policy": policy,
                                      "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer"})
@@ -935,6 +959,7 @@ def create_app(state: AppState) -> Starlette:
         yield
         if state.mechanic is not None:
             state.mechanic.close()
+        state.hearing.close()
         state.presents.close()
         state.playlists.close()
         state.to_phone.close()
@@ -961,6 +986,9 @@ def create_app(state: AppState) -> Starlette:
         route("/api/jobs/{job_id:int}/rematch", "POST", job_rematch, with_body=True),  # before the general one below
         route("/api/jobs/{job_id:int}/{action}", "POST", job_action),
         route("/api/listen", "POST", listen, with_body=True),
+        route("/api/hear", "POST", hear, with_body=True),
+        route("/api/hear/stop", "POST", hear_no_more),
+        Route("/api/hear/sound", sound, methods=["GET"]),
         route("/api/playlists", "GET", my_playlists),
         route("/api/playlists/one", "GET", playlist_details),
         route("/api/playlists/phone", "GET", playlist_on_phone),
