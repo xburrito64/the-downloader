@@ -1893,3 +1893,28 @@ Wrapped presents lie under the lantern tree until their folder is moved away.
 **What was tested.** With pretend songs and a pretend phone.
 
 **First real use:** the owner sent a playlist to the real phone. The cover arrived, the words light up, and Samsung Music imports the playlist with the new lines just like before. With that, lyrics and covers are in the app.
+
+### Dec 31, 2026: One file to double-click
+
+**The wish.** Installing took four other programs and about eight typed commands. The owner thought there had been a setup file all along. Now there is one: `THE-Downloader-Setup.exe`, 34 MB.
+
+**What it does.** It unpacks the app with its own Python, fetches ffmpeg and Deno from their makers, and makes the shortcuts. Git, uv and Node are not needed any more. Everything goes into `%LOCALAPPDATA%\Programs\THE Downloader`, about 400 MB, without an administrator.
+
+**How it looks.** A clearing in the app's forest with a wooden sign. Each part is a small mushroom that grows while it is fetched, and the big one, the app, grows with all of them. When everything is there, they open their eyes and hop. When the app is removed they sink back into the ground, and one spore is left.
+
+**Decisions.**
+
+- **Our own setup window, not one of the usual makers of setups.** It can look like the app, and it is built with the C# compiler that every Windows has (`setup/build.py`), so no other tool is needed.
+- **ffmpeg and Deno are fetched, not packed in.** They stay out of what we hand out, as decided before. Version, address and checksum are fixed in `setup/parts.txt`, so nobody can slip in another file. To move to a newer version, change that line.
+- **No paid signature.** Windows warns the first time ("More info", "Run anyway"). A signature costs money every year.
+- **Updates are the same file.** A copy from the setup looks for a release with a higher number, fetches its setup, compares the checksum GitHub names, and starts it. It takes a few seconds, because ffmpeg and Deno are only fetched again when their version changed.
+- **Copies with git stay as they are** and update as before, with every change on `main`. Copies from the setup only get releases.
+- **If something goes wrong, the old app is still there.** The new one is laid out beside it first and exchanged in one go; if a file is locked, everything goes back.
+- **Another copy's shortcut is kept,** and comes back when this one is removed.
+- **Removing leaves settings and history,** unless the box is ticked. Music and videos are never touched.
+
+**A release from now on:** raise the number in `pyproject.toml`, `uv lock`, `uv run python setup/build.py`, try it, then attach `dist/THE-Downloader-Setup.exe` to the release under exactly that name.
+
+**What was tested.** Installing, updating while the app is open, and removing, in a scratch folder. The installed app without any helper program on the PC: everything is found, and YouTube really gives it sound. With a pretend internet: cut off twice, a damaged file, a missing file, a locked file, closed half way. Windows Defender finds nothing. Not tested: a PC without WebView2 (some Windows 10), another PC than the owner's, and the warning itself, which only comes for a downloaded file.
+
+**Still to come:** a welcome when the app opens for the first time (where the music goes, and Spotify step by step), after the new Settings page, so both get the same look.

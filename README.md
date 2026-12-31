@@ -36,6 +36,16 @@ This is a personal project, shared as it is.
 
 ## Install (Windows 10 or 11)
 
+1. Download **THE-Downloader-Setup.exe** from the [newest release](https://github.com/xburrito64/the-downloader/releases/latest) and double-click it.
+2. Windows may say that it protected your PC, because the file has no paid signature. Click **More info**, then **Run anyway**.
+3. Click **Install**. The setup fetches ffmpeg and Deno from their makers (about 160 MB), puts everything into one folder of yours and needs no administrator. After that, **THE Downloader** is on the desktop and in the Start menu.
+
+To take it away again: Windows Settings, Apps, THE Downloader, Uninstall. Your music and videos always stay.
+
+### From the source instead
+
+For people who want to change the code. Not needed for using the app.
+
 1. Install the tools it needs. In a terminal:
 
    ```
@@ -81,7 +91,7 @@ No client secret is needed. The login is stored on your PC only, in `%LOCALAPPDA
 
 ## Updates
 
-The app looks for a new version a few seconds after it opens, and **Settings → Updates** has a **Check for updates** button. When a new version is ready, the status bar says so. **Update and restart** closes the app, updates it in a small window of its own (git, uv and npm, which you installed above), and opens it again. Your downloads, history and settings stay as they are.
+The app looks for a new version a few seconds after it opens, and **Settings → Updates** has a **Check for updates** button. When a new version is ready, the status bar says so. **Update and restart** closes the app, updates it in a small window of its own, and opens it again. A copy from the setup fetches the new setup for that and checks it first; a copy from the source uses git, uv and npm. Your downloads, history and settings stay as they are.
 
 The engine that talks to YouTube (yt-dlp, with ytmusicapi for finding songs) renews itself in between, from PyPI. See **Settings → Engine**.
 
@@ -100,7 +110,7 @@ uv run thedownloader match "Artist" "Song title"
 uv run thedownloader check
 ```
 
-The checks that every change has to pass: `uv run python -m unittest`.
+The checks that every change has to pass: `uv run python -m unittest`. The setup file is built with `uv run python setup/build.py`.
 
 ## Licence
 

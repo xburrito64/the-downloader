@@ -1,6 +1,6 @@
 # Third-party software
 
-THE Downloader is MIT licensed (see `LICENSE`). It is built on the work below. None of it is copied into this repository except the two fonts; everything else is installed by `uv` and `npm` from its own source.
+THE Downloader is MIT licensed (see `LICENSE`). It is built on the work below. None of it is copied into this repository except the two fonts; everything else is installed by `uv` and `npm` from its own source, or comes packed in the setup file.
 
 ## Python packages (installed with `uv sync`)
 
@@ -17,6 +17,8 @@ Their own dependencies (pythonnet, bottle, anyio, certifi and others) carry MIT,
 
 **About mutagen:** it is GPL-licensed. This repository only contains source code that imports it, and MIT is compatible with the GPL. Anyone who builds and hands out a packaged program that includes mutagen has to follow the GPL for that package.
 
+**The setup file** (`THE-Downloader-Setup.exe`) is such a package. As a whole it is handed out under the GPL, version 3 (`licences/GPL-3.txt` inside), because mutagen allows any version from 2 on and Requests' licence only fits version 3. The complete source is this repository, and mutagen and the other Python libraries lie inside it as readable source, each with its own licence text, in `python/Lib/site-packages`. It also carries Python itself (PSF licence, in `licences/Python.txt`), in the build of [python-build-standalone](https://github.com/astral-sh/python-build-standalone).
+
 ## UI build tools (installed with `npm install`)
 
 | Package | Licence |
@@ -31,11 +33,11 @@ Their own dependencies (pythonnet, bottle, anyio, certifi and others) carry MIT,
 | Jersey 15 | 2023 The Soft Type Project Authors | SIL Open Font License 1.1 |
 | Nunito | 2014 The Nunito Project Authors | SIL Open Font License 1.1 |
 
-The full licence text and copyright lines are in `ui/src/fonts/OFL.txt`.
+The full licence text and copyright lines are in `ui/src/fonts/OFL.txt`. `setup/art/` has the same two fonts in the form the setup window needs.
 
-## Programs you install yourself
+## Programs that are fetched from their makers
 
-These are never included in the repository.
+These are never included in the repository or in the setup file. The setup fetches them from the addresses in `setup/parts.txt`; with a copy from the source you install them yourself.
 
 | Program | Used for | Licence |
 | --- | --- | --- |

@@ -49,9 +49,15 @@ def _current_windows_path() -> str:
     return os.pathsep.join(parts)
 
 
+# A copy from the setup brings its own ffmpeg and Deno (see setup/Work.cs).
+TOOLS = Path(__file__).resolve().parents[2] / "tools"
+
+
 def find_program(name: str, configured: str = "") -> str | None:
     if configured:
         return configured if Path(configured).is_file() else None
+    if (TOOLS / f"{name}.exe").is_file():
+        return str(TOOLS / f"{name}.exe")
     return shutil.which(name) or shutil.which(name, path=_current_windows_path())
 
 
@@ -76,12 +82,19 @@ def _check_program(label: str, name: str, configured: str, version_arg: str, fix
     program = find_program(name, configured)
     if program is None:
         detail = f"not found at {configured}" if configured else "not installed"
-        return Check(label, False, detail, fix)
+        return Check(label, False, detail, _repair(fix))
     try:
         version = _first_line(program, version_arg)
     except RuntimeError as exc:
-        return Check(label, False, f"found at {program} but could not run: {exc}", fix)
+        return Check(label, False, f"found at {program} but could not run: {exc}", _repair(fix))
     return Check(label, True, f"{version}  ({program})")
+
+
+def _repair(fix: str) -> str:
+    """A copy from the setup is mended by the setup, not by typing something."""
+    from .updater import SETUP_PAGE, from_setup
+
+    return f"Get the setup from {SETUP_PAGE} and run it again. It puts back what is missing." if from_setup() else fix
 
 
 def check_ffmpeg(settings: Settings) -> Check:

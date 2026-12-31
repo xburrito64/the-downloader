@@ -66,7 +66,7 @@ def _version() -> dict:
         try:
             _VERSION = updater.version()
         except updater.UpdateError:
-            _VERSION = {"commit": "", "date": "", "git": False}
+            _VERSION = {"commit": "", "date": "", "git": False, "setup": False}
     return _VERSION
 
 

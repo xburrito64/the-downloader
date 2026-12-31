@@ -374,7 +374,7 @@
     <section>
       <h2>Updates</h2>
       <p class="hint">
-        {#if version?.git}This is version {version.number}, from {version.date} ({version.commit}).{:else}This copy was not installed with git, so it cannot update itself.{/if}
+        {#if version?.git || version?.setup}This is version {version.number}, from {version.date} ({version.commit}).{:else}This copy cannot update itself. The setup on the app's page brings one that can.{/if}
       </p>
       {#if app.update?.behind}
         <div class="news">
@@ -385,7 +385,7 @@
           {#if app.update.changes.length > 8}<p class="hint">And {app.update.changes.length - 8} more.</p>{/if}
           {#if app.update.can_update}
             <div class="line wrap">
-              <button class="big small" onclick={update} disabled={updating || !windowApi()}>{updating ? "Starting the update" : "Update and restart"}</button>
+              <button class="big small" onclick={update} disabled={updating || !windowApi()}>{updating ? version?.setup ? "Getting the update" : "Starting the update" : "Update and restart"}</button>
               <span class="hint">The app closes, updates in a small window of its own, and opens again. Your downloads and settings stay.</span>
             </div>
           {:else}
@@ -395,7 +395,7 @@
       {:else if app.update}
         <p class="hint"><b class="ok">You have the newest version.</b></p>
       {/if}
-      {#if version?.git}
+      {#if version?.git || version?.setup}
         <div class="line"><button class="key" onclick={() => checkForUpdate()} disabled={app.updateChecking}>{app.updateChecking ? "Looking on GitHub" : "Check for updates"}</button></div>
       {/if}
     </section>

@@ -1,0 +1,4 @@
+# What the setup fetches from its makers, because it is not ours to pass on or too big to carry.
+# name | version | address | SHA-256 | bytes | files wanted out of it
+ffmpeg | 9.1 | https://github.com/GyanD/codexffmpeg/releases/download/9.1/ffmpeg-9.1-essentials_build.zip | b9bbbb3acece000cbeec994f856649354e52c773807841e78908374b24d658fd | 119467219 | ffmpeg.exe, ffprobe.exe
+Deno | 2.9.10 | https://github.com/denoland/deno/releases/download/v2.9.10/deno-x86_64-pc-windows-msvc.zip | a450f28de01bcad49005eb4a1963883e871c19a0a1f642292882e5d079f3482d | 44231544 | deno.exe
