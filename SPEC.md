@@ -1905,7 +1905,7 @@ Wrapped presents lie under the lantern tree until their folder is moved away.
 **Decisions.**
 
 - **Our own setup window, not one of the usual makers of setups.** It can look like the app, and it is built with the C# compiler that every Windows has (`setup/build.py`), so no other tool is needed.
-- **ffmpeg and Deno are fetched, not packed in.** They stay out of what we hand out, as decided before. Version, address and checksum are fixed in `setup/parts.txt`, so nobody can slip in another file. To move to a newer version, change that line.
+- **ffmpeg and Deno are fetched, not packed in.** They stay out of what we hand out, as decided before. Version, address and checksum are fixed in `setup/parts.txt`, so nobody can slip in another file. To move to a newer version, change that line. WebView2, which only some Windows 10 PCs lack, always comes in its newest version, so there Microsoft's signature is checked instead.
 - **No paid signature.** Windows warns the first time ("More info", "Run anyway"). A signature costs money every year.
 - **Updates are the same file.** A copy from the setup looks for a release with a higher number, fetches its setup, compares the checksum GitHub names, and starts it. It takes a few seconds, because ffmpeg and Deno are only fetched again when their version changed.
 - **Copies with git stay as they are** and update as before, with every change on `main`. Copies from the setup only get releases.

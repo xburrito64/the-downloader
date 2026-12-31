@@ -22,6 +22,7 @@ using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.ComTypes;
 using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Threading;
 using Microsoft.Win32;
@@ -256,6 +257,7 @@ namespace TheDownloader {
           if (part.Got > 0) request.AddRange(part.Got);
           using (var answer = (HttpWebResponse)request.GetResponse())
           using (Stream from = answer.GetResponseStream()) {
+            if (answer.ResponseUri.Scheme != request.RequestUri.Scheme) throw new Trouble(part.Name + " came from a place that is not safe, so it was not used.");
             bool carriesOn = answer.StatusCode == HttpStatusCode.PartialContent;
             if (!carriesOn) part.Got = 0;
             using (var to = new FileStream(file, carriesOn ? FileMode.Append : FileMode.Create)) {
@@ -294,9 +296,14 @@ namespace TheDownloader {
       string file = At("half", "webview2.exe");
       Directory.CreateDirectory(At("half"));
       Download("https://go.microsoft.com/fwlink/p/?LinkId=2124703", file, new Part { Name = "WebView2" });
-      using (Process process = Process.Start(new ProcessStartInfo(file, "/silent /install") { UseShellExecute = false })) {
-        while (!process.WaitForExit(200)) Check();
-        if (process.ExitCode != 0) throw new Trouble("WebView2 could not be installed. It is the part of Windows that draws the app's window. Run Windows Update, then try again.");
+      // This address always gives the newest file, so there is no checksum to compare. Its signature says whose it is.
+      // The file stays open meanwhile, so nobody can exchange it between the look and the start.
+      using (new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read)) {
+        if (!Signature.IsMicrosofts(file)) throw new Trouble("WebView2 did not arrive as Microsoft made it, so it was not started. Run Windows Update, then try again.");
+        using (Process process = Process.Start(new ProcessStartInfo(file, "/silent /install") { UseShellExecute = false })) {
+          while (!process.WaitForExit(200)) Check();
+          if (process.ExitCode != 0) throw new Trouble("WebView2 could not be installed. It is the part of Windows that draws the app's window. Run Windows Update, then try again.");
+        }
       }
     }
 
@@ -372,6 +379,42 @@ namespace TheDownloader {
       Wipe(At("Uninstall.exe"));
       App.Unregister(o);
       try { Directory.Delete(o.Folder); } catch (IOException) { }   // something of the user's is in there: it stays
+    }
+  }
+
+  // Is a program signed, unchanged since then, and signed by Microsoft? Windows itself answers the first two.
+  static class Signature {
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    struct TrustFile { public int Size; public string Path; public IntPtr File; public IntPtr Subject; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct TrustData {
+      public int Size; public IntPtr Policy, Sip; public int Ui, Revocation, Kind; public IntPtr File;
+      public int Action; public IntPtr State, Url; public int Flags, Context; public IntPtr Settings;
+    }
+
+    [DllImport("wintrust.dll")] static extern int WinVerifyTrust(IntPtr window, ref Guid action, ref TrustData data);
+
+    public static bool IsMicrosofts(string path) {
+      var file = new TrustFile { Size = Marshal.SizeOf(typeof(TrustFile)), Path = path };
+      IntPtr memory = Marshal.AllocHGlobal(file.Size);
+      try {
+        Marshal.StructureToPtr(file, memory, false);
+        var generic = new Guid("00AAC56B-CD44-11d0-8CC2-00C04FC295EE");   // WINTRUST_ACTION_GENERIC_VERIFY_V2
+        // Ui 2 = ask nothing, Kind 1 = a file, Action 1 / 2 = look / let go again
+        var data = new TrustData { Size = Marshal.SizeOf(typeof(TrustData)), Ui = 2, Kind = 1, File = memory, Action = 1 };
+        int answer = WinVerifyTrust(new IntPtr(-1), ref generic, ref data);
+        data.Action = 2;
+        WinVerifyTrust(new IntPtr(-1), ref generic, ref data);
+        if (answer != 0) return false;
+        using (var signer = new X509Certificate2(X509Certificate.CreateFromSignedFile(path)))
+          return signer.GetNameInfo(X509NameType.SimpleName, false) == "Microsoft Corporation";
+      } catch (CryptographicException) {
+        return false;
+      } finally {
+        Marshal.DestroyStructure(memory, typeof(TrustFile));
+        Marshal.FreeHGlobal(memory);
+      }
     }
   }
 
