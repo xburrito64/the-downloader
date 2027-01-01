@@ -5,6 +5,6 @@
   let { group } = $props();
 </script>
 
-<div class="rows" style:--tone={group.tone}>
+<div class="house-rows" style:--tone={group.tone}>
   {#each group.rows as row (row)}{#if row.startsWith("a:")}<Choice id={row.slice(2)} />{:else}<Detail what={row} />{/if}{/each}
 </div>

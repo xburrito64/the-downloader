@@ -60,7 +60,7 @@
   <div class="head">
     <h1>Queue</h1>
     <span class="sub">
-      {#if waiting}{plural(waiting, "download")} to go{#if left && !hold}, {left}{/if}{:else if app.jobs.length}All done{:else}Nothing waiting{/if}{#if saved}, {saved} saved{/if}
+      {#if waiting}{plural(waiting, "download")} to go{#if left && !hold}, {left}{/if}{:else if app.jobs.length}All done{:else}Nothing waiting{/if}{#if saved}<span class:spare={waiting}>, {saved} saved</span>{/if}
     </span>
     {#if !waiting && app.putAway?.count}<button class="key put" onclick={() => (app.putAwayOpen = true)}
       title="Move finished songs into your music folder">Put away {app.putAway.count}</button>{/if}
@@ -110,6 +110,7 @@
 </div>
 
 <style>
+  @media (max-width: 1000px) { .spare { display: none; } }   /* then all the buttons fit beside it */
   /* Waiting is not a problem, so it has the sky's colour, not the red of what went wrong. */
   .rest { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin-right: 10px; padding: 10px 12px 11px 16px;
     background: var(--edge); border-radius: var(--r-m); box-shadow: inset 4px 0 0 var(--sky); }

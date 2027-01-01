@@ -217,7 +217,7 @@
     <div class="air" bind:this={air} aria-hidden="true"></div>
 
     {#if talking}
-      <section class="bubble rows" aria-live="polite" style:left="{bubble}px" style:width="{wide}px" style:bottom="{floats}px" style:max-height="{view.h - floats - 66}px" style:--beak="{beak}px">
+      <section class="bubble house-rows" aria-live="polite" style:left="{bubble}px" style:width="{wide}px" style:bottom="{floats}px" style:max-height="{view.h - floats - 66}px" style:--beak="{beak}px">
         <div class="page"><div class="text" bind:offsetHeight={tall}>
         {#if step === "hello"}
           <h2>Hi! You must be new here.</h2>
@@ -332,7 +332,7 @@
   .item code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .ways { display: flex; gap: 10px; margin-top: 4px; }
   .ways .tap { font-size: 15px; padding: 9px 18px 10px; }
-  .rows .tap.plain { background: none; box-shadow: none; color: var(--quiet); } .rows .tap.plain:hover { color: var(--words); }
+  .house-rows .tap.plain { background: none; box-shadow: none; color: var(--quiet); } .house-rows .tap.plain:hover { color: var(--words); }
   .ways .plain { margin-left: auto; }
   .pages { position: absolute; right: 24px; top: 26px; display: flex; gap: 6px; } .pages i { width: 12px; height: 12px; background: var(--hole); box-shadow: inset 0 0 0 3px var(--lift); } .pages i.on { background: var(--tone); box-shadow: none; }
   .form { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 7px 12px; align-items: center; font-weight: 700; font-size: 14px; color: var(--quiet); } .form code { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
