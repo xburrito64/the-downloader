@@ -64,6 +64,7 @@ class ToPhone:
         self._asked: set[str] = set()  # every file of this round, so nothing is sent twice
         self._open = False  # the round still takes more
         self._saying = threading.RLock()
+        self.former = lambda list_id: ()  # playlists whose file another one takes over; the same
         self._refused: set[str] = set()  # folders whose name the phone did not let the app change: not tried again
         # state: "" (nothing was sent yet), "sending" or "done". late: handed over, but not arrived.
         # renamed: folders that got a new month, {"was", "is"}. kept: those that should have, but could not.
@@ -183,7 +184,7 @@ class ToPhone:
         if known and self._collection.store.note(f"whole {note}") == whole:
             return
         try:
-            done = orderfiles.save_on_phone(folder / name, data, list_id, self._collection.store.note(note).partition(" ")[2])
+            done = orderfiles.save_on_phone(folder / name, data, list_id, self._collection.store.note(note).partition(" ")[2], self.former(list_id))
         except OSError:
             done = False
         if not done:  # the phone does not allow it, or somebody else's file has that name

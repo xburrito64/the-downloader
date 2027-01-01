@@ -512,6 +512,12 @@ class Store:
             rows = self._db.execute("SELECT * FROM lists WHERE place >= 0 ORDER BY place, provider").fetchall()
         return [_to_list(row) for row in rows]
 
+    def list_names(self) -> list[dict]:
+        """All that ever were my playlists, without their songs. place is -1 for those that are gone."""
+        with self._lock:
+            rows = self._db.execute("SELECT provider, source_id, title, cover_url, total, place, shown, read_at FROM lists ORDER BY place, provider").fetchall()
+        return [dict(row) for row in rows]
+
     def list_of(self, provider: str, source_id: str) -> dict | None:
         with self._lock:
             row = self._db.execute("SELECT * FROM lists WHERE provider = ? AND source_id = ?", (provider, source_id)).fetchone()

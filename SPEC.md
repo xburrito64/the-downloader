@@ -1952,3 +1952,17 @@ Wrapped presents lie under the lantern tree until their folder is moved away.
 **Where it is.** `ui/src/screens/Welcome.svelte`. The village's stage (ground, sizes, night) is shared with the Settings page in `ui/src/settings/stage.js`.
 
 **What was tested.** The whole walk with a pretend Spotify: a wrong ID, an ID with words around it, a refused login, a stuck one, no Spotify, something missing, skipping, walking again, no motion; windows from 900 by 620 to 2560 by 1377. In the real window with empty data. Not tested: making a new app on Spotify's real page, so its wording could differ a little from ours.
+
+## Two playlists with one name (Jan 1, 2027)
+
+**What was wrong.** Spotify allows two playlists with the same name, a copy for example. Both found the same folder on the PC, so both hung in the tree and both said "I have all of it". The playlist file and the cover in the folder belonged to one of them, and when that one was deleted on Spotify they were never brought up to date again.
+
+**Decisions.**
+
+- **One folder, one lantern** (`tree.py`). Of such twins the one hangs that has the most songs of the folder. Equals: the one with more songs, then the one with a picture of its own, then Spotify's order.
+- **Once settled it stays,** even when the other fits better later. A lantern does not change by itself.
+- **By hand always wins.** The other one waits under the roots and can be hung up too. Taken off the tree, the first makes room for the other.
+- **The folder's playlist file and cover go over** to the one that hangs, on the PC and on the phone, when the other one is hidden, renamed or gone from Spotify. Only files the app wrote for one of the owner's own playlists; those of anybody else stay as they are.
+- The playlist's window says that there is a second one with this name, and how many songs it has. One that does not hang says how many of its songs are on this PC already.
+
+**What was tested.** `tests/test_tree.py`: the better fit, equals, by hand, folders of their own, a picture, deleted, renamed, on the phone. In the pretend app with a small twin of a bigger playlist. Not tested with real twins: by then the owner had deleted one and renamed the other.

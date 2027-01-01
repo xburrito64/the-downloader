@@ -69,6 +69,10 @@
   });
 
   const cold = $derived(add || !card?.up);
+  // Spotify allows two playlists with one name. Both find the same folder, so only one of them hangs by itself (tree.py).
+  const plain = (title) => title.trim().toLowerCase();
+  const twin = $derived(!add && card?.provider === "spotify" && !card.liked
+    && app.lists.lists.find((other) => other.id !== card.id && other.provider === "spotify" && !other.liked && plain(other.title) === plain(card.title)) || null);
   const lit = $derived(cold ? 0 : one?.coming ? 0.42 + 0.58 * one.have / Math.max(1, one.have + one.coming) : one?.songs.length ? 0.42 : 1);
   const chosen = $derived(one ? [...one.songs.filter((song) => !off[song.id]), ...one.aside.filter((song) => back[song.id])] : []);
   const from = $derived(card?.provider === "youtube" ? "YouTube" : card?.provider === "list" ? "Song list" : "Spotify");
@@ -174,7 +178,7 @@
       <label class="key file" class:busy>Open a song list<input type="file" accept={KINDS} disabled={busy} onchange={loadFile}></label>
     {:else if card}
       <h2>{card.title}</h2>
-      <p class="meta">{from}{one?.locked || !one && card.liked && !card.total ? "" : ", "}{one?.locked || !one && card.liked && !card.total ? "" : cold ? (card.total ? `${plural(card.total, "song")}, not on this PC yet` : "empty") : one ? `${plural(one.have, "song")} here` : ""}</p>
+      <p class="meta">{from}{one?.locked || !one && card.liked && !card.total ? "" : ", "}{one?.locked || !one && card.liked && !card.total ? "" : cold ? (card.total ? one?.have ? `${plural(card.total, "song")}, ${one.have === card.total ? "all" : one.have} on this PC already` : `${plural(card.total, "song")}, not on this PC yet` : "empty") : one ? `${plural(one.have, "song")} here` : ""}</p>
 
       {#if card.up && one?.playable}
         <div class="keys"><PlayIt {id} lantern={() => swing} />
@@ -224,6 +228,8 @@
         {/if}
 
         <div class="more">
+          {#if twin?.up && !card.up}<p>Spotify has two playlists with this name. The other one, with {plural(twin.total, "song")}, hangs in the tree.</p>
+          {:else if twin && !twin.up && card.up}<p>Spotify has a second playlist with this name, with {plural(twin.total, "song")}. It waits under the roots.</p>{/if}
           {#if one.failed}<p>{plural(one.failed, "song")} couldn't be downloaded. <button class="link" onclick={() => (app.screen = "library")}>Look in the Library</button></p>{/if}
           {#if one.aside.length && !showAside}<p>{plural(one.aside.length, "song")} left out by you. <button class="link" onclick={() => (showAside = true)}>Show</button></p>{/if}
           {#if one.gone}<p>{plural(one.gone, "song")} left this playlist on {from}. {one.gone === 1 ? "Your file stays." : "Your files stay."}</p>{/if}

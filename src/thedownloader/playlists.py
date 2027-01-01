@@ -26,6 +26,7 @@ from .tophone import PICTURE
 from .providers.base import Item, ProviderError, Resolved
 from .providers.spotify import LIKED
 from .putaway import without_month
+from .tree import Tree
 
 LOOK_AGAIN_AFTER = 60  # seconds: a quiet look by itself comes no sooner than this after the last one
 AFTER_TROUBLE = 10 * 60  # and when the last one did not work
@@ -59,7 +60,7 @@ class Playlists:
         self._writer: threading.Thread | None = None
         self._unwritten = False
         self._no_cover: set[str] = set()  # addresses that gave no picture
-        state.to_phone.orders = self.orders
+        state.to_phone.orders, state.to_phone.former = self.orders, self.former
         # How keeping the song lists goes. busy: at it now, "done" of "total" playlists. missed: could not be read.
         # hollow: names of those that were read, but every song in them is gone from Spotify.
         self.keeping = {"busy": False, "done": 0, "total": 0, "songs": 0, "missed": 0, "hollow": [], "problem": "", "last": ""}
@@ -116,7 +117,7 @@ class Playlists:
                 self._tell(looking=True)
             on_tree, failed = self._on_tree(), 0
             for row in self._store.lists():
-                if not on_tree(row) or (row["read_as"] == row["snapshot"] and row["provider"] == "spotify") or row["provider"] == "list":
+                if not (on_tree(row) or on_tree.undecided(row)) or (row["read_as"] == row["snapshot"] and row["provider"] == "spotify") or row["provider"] == "list":
                     continue
                 if self._closing.wait(self.pause):
                     return
@@ -128,7 +129,7 @@ class Playlists:
                     if failed > 1:
                         raise  # two in a row: no internet, or Spotify asks for a break
                     continue
-                self._tell(looking=True, card=self.card(self._store.list_of(row["provider"], row["source_id"])))
+                self._tell(looking=True, card=self.card(self._store.list_of(row["provider"], row["source_id"]), on_tree(row)))
         except ProviderError as exc:
             self.problem = str(exc)
         finally:
@@ -241,23 +242,13 @@ class Playlists:
 
     # ---- what is where -----------------------------------------------------
 
-    def _on_tree(self):
+    def _on_tree(self) -> Tree:
         """Says for each playlist whether it hangs in the tree: because it has a folder on this PC, or by hand."""
-        collection, settings = self._state.collection, self._state.settings
-        folders = {*(collection.folders("music", collection.music) if collection.music else ()),
-                   *collection.folders("downloads", settings.output_path("spotify")),
-                   *collection.folders("downloads", settings.output_path("youtube"))}
-        titles = {name.casefold() for name in folders}
+        return Tree(self._state)
 
-        def on_tree(row: dict) -> bool:
-            if row["shown"] is not None:
-                return bool(row["shown"])
-            known = self._store.playlist(row["provider"], row["source_id"])
-            if known and (known["folder"].casefold() in titles or (known["home"] and os.path.isdir(known["home"]))):
-                return True
-            return any(is_folder_of(name, row["title"]) for name in folders)
-
-        return on_tree
+    def former(self, list_id: str) -> set[str]:
+        """My playlists whose files in the folder of this one it may take over (tree.py)."""
+        return self._on_tree().former(list_id)
 
     def _resolved(self, row: dict) -> Resolved:
         return Resolved("playlist", row["title"], _items(row), row["cover_url"], row["source_id"], row["left_out"])
@@ -490,25 +481,26 @@ class Playlists:
                 continue
             try:
                 if state.settings.folder_covers:
-                    written += self._put_cover(row, place)
+                    written += self._put_cover(row, place, on_tree.former(f"{row['provider']}:{row['source_id']}"))
                 if state.settings.playlist_files:
                     missing, added = [], {}
                     name, data, list_id = self._file(row, self._in_order(row, songs, missing, added), missing, added)
-                    written += orderfiles.save(place / name, data, list_id)
+                    written += orderfiles.save(place / name, data, list_id, on_tree.former(list_id))
             except OSError:
                 continue  # a player has it open, or the folder was renamed right now: the next time does it
         return written
 
-    def _put_cover(self, row: dict, place: Path) -> bool:
+    def _put_cover(self, row: dict, place: Path, former: set[str] = frozenset()) -> bool:
         """Put a playlist's cover into its folder. Windows shows it on the folder then. True when it is new there.
-        A folder with a picture that is not from the app is left alone."""
+        A folder with a picture that is not from the app is left alone. former: playlists whose picture it may replace."""
         url, file = row["cover_url"], place / PICTURE
         note = f"cover of {row['provider']}:{row['source_id']}"
         noted, _, mark = self._store.note(note).partition(" ")
         there = file.exists()
         if not url or url in self._no_cover or (there and noted == url):
             return False
-        if there and hashlib.sha1(file.read_bytes()).hexdigest() != mark:
+        marks = {mark, *(self._store.note(f"cover of {twin}").partition(" ")[2] for twin in former)}
+        if there and hashlib.sha1(file.read_bytes()).hexdigest() not in marks:
             return False
         if any(other.suffix.lower() in _PICTURES and other.name.lower() != PICTURE for other in place.iterdir()):
             return False
@@ -524,7 +516,7 @@ class Playlists:
 
     def orders(self):
         """For the phone: a function that makes the playlist file for one folder with these songs, or None."""
-        rows = self._listed() if self._state.settings.playlist_files else []
+        rows = sorted(self._listed(), key=lambda row, up=self._on_tree(): not up(row)) if self._state.settings.playlist_files else []
         homes = {}
         for row in rows:
             known = self._store.playlist(row["provider"], row["source_id"])

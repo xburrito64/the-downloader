@@ -8,7 +8,7 @@ The app only ever changes files it wrote itself: they carry a line with the play
 
 import os
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from pathlib import Path
 
 ENDING = ".m3u"
@@ -80,9 +80,10 @@ def put(path: Path, data: bytes) -> None:
         raise
 
 
-def save(path: Path, data: bytes, list_id: str) -> bool:
+def save(path: Path, data: bytes, list_id: str, former: Collection[str] = ()) -> bool:
     """Write a playlist's file in its folder on this PC. False when nothing had to be done, or when a file of
-    somebody else has that name. One the app wrote under the playlist's earlier name takes the new one."""
+    somebody else has that name. One the app wrote under the playlist's earlier name takes the new one.
+    former: playlists whose file this one takes over."""
     if not path.exists():
         for other in path.parent.glob(f"*{ENDING}"):
             if whose(other.read_bytes()) == list_id:
@@ -90,13 +91,13 @@ def save(path: Path, data: bytes, list_id: str) -> bool:
                 break
     if path.exists():
         there = path.read_bytes()
-        if there == data or whose(there) != list_id:
+        if there == data or whose(there) not in (list_id, *former):
             return False
     put(path, data)
     return True
 
 
-def save_on_phone(path: Path, data: bytes, list_id: str, before: str = "") -> bool:
+def save_on_phone(path: Path, data: bytes, list_id: str, before: str = "", former: Collection[str] = ()) -> bool:
     """The same on the phone, where nothing can be deleted, and so nothing can be replaced by another file either:
     what is in the file changes instead. before: the name it had there the last time."""
     if before and before != path.name and not path.exists() and path.with_name(before).exists():
@@ -107,7 +108,7 @@ def save_on_phone(path: Path, data: bytes, list_id: str, before: str = "") -> bo
         return True
     with open(path, "r+b") as file:
         there = file.read()
-        if whose(there) != list_id:
+        if whose(there) not in (list_id, *former):
             return False
         if there != data:
             file.seek(0)
