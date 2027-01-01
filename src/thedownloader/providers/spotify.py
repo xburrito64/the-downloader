@@ -70,6 +70,7 @@ def _to_item(track: dict, album: dict | None = None) -> Item:
         track_number=track.get("track_number") or 0,
         year=(album.get("release_date") or "")[:4],
         isrc=(track.get("external_ids") or {}).get("isrc") or "",
+        artists=[a["name"] for a in track.get("artists") or [] if a.get("name")],
     )
 
 

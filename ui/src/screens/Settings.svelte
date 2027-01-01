@@ -97,7 +97,8 @@
 </div>
 
 <style>
-  .place { position: absolute; inset: 0; overflow: hidden; --words: #f4f1ff; --quiet: #b9bfec; --hole: #080a26; --lift: #2f3778; --line: rgba(150, 160, 240, .17); --drop: #05061a; }
+  /* isolation: the grass stands before the houses, but not before the mushrooms on the path. */
+  .place { position: absolute; inset: 0; overflow: hidden; isolation: isolate; --words: #f4f1ff; --quiet: #b9bfec; --hole: #080a26; --lift: #2f3778; --line: rgba(150, 160, 240, .17); --drop: #05061a; }
   .night { position: absolute; inset: 0; background: linear-gradient(to bottom, rgba(9, 10, 42, .82), rgba(14, 14, 58, .5) 60%, rgba(12, 14, 50, .35)); }
   header { position: absolute; left: calc(30px + var(--side)); right: 30px; top: calc(20px + var(--drop-by)); display: flex; align-items: baseline; gap: 16px; }
   h1 { font: 400 42px/1 var(--font-display); letter-spacing: .5px; }

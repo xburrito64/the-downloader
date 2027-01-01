@@ -12,7 +12,9 @@
   const MINT = "#7fe3a1", GOLD = "#ffc65c", PINK = "#ff7fb6";
   // hello, music, then Spotify in small steps (ask, open, form, id, login, ready), end
   let step = $state("hello");
-  let lit = $state({});
+  // From the Settings page it goes straight to the green house: everybody else has moved in already.
+  const guided = app.walkTo === "spotify";
+  let lit = $state(guided ? { songs: true, along: true, youtube: true, app: true } : {});
   let place = $state(), walker = $state(), body = $state(), air = $state();
   let view = $state({ w: 0, h: 0, left: 0, under: 0, wide: 0 });
   let talking = $state(false), leaving = $state(false), inWindow = $state(Boolean(windowApi()));
@@ -117,12 +119,13 @@
     if (waiting) api.spotifyStop().catch(() => {});
     await wait(320);
     app.screen = screen;
+    app.walkTo = "";
     await attempt(() => saveSettings({ welcomed: true }));
     app.settings.welcomed = true;   // even if it could not be saved: nobody is kept here
   }
   async function skip() {
-    await leave("home");
-    notify("Everything from the welcome is in Settings too.");
+    await leave(guided ? "settings" : "home");
+    if (!guided) notify("Everything from the welcome is in Settings too.");
   }
 
   // ---- Spotify
@@ -178,7 +181,7 @@
   });
 
   $effect(() => {
-    if (view.w && gone && !walking) go("hello");   // once the stage is measured, the mascot comes in
+    if (view.w && gone && !walking) go(guided ? "open" : "hello");   // once the stage is measured, the mascot comes in
   });
 </script>
 
@@ -197,7 +200,7 @@
 
 <div class="place" class:leaving bind:this={place} style:--tone={tone}>
   <div class="night" aria-hidden="true"></div>
-  <header><h1>Welcome</h1>{#if step !== "end"}<button class="skip" onclick={skip}>Skip all this</button>{/if}</header>
+  <header><h1>{guided ? "To the green house" : "Welcome"}</h1>{#if step !== "end"}<button class="skip" onclick={skip}>{guided ? "Back to Settings" : "Skip all this"}</button>{/if}</header>
 
   {#if view.w}
     <canvas class="ground" bind:this={under} style:left="{stage.origin + 3 * stage.from}px" style:bottom="{-view.under}px" style:width="{stage.cols * 3}px" style:height="{ROWS * 3}px" aria-hidden="true"></canvas>

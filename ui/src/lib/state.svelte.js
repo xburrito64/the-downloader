@@ -26,6 +26,8 @@ export const app = $state({
   wrapping: { state: "", id: "", done: 0, total: 0, failed: [], problem: "" },   // the one that is being wrapped, or was last
   lyrics: null,        // how finding lyrics goes: { on, busy, done, total, have, songs, problem }
   hearing: null,       // { id, part }: the possible match that is being fetched to be heard
+  walkTo: "",          // "spotify": the welcome goes straight to the green house
+  libraryOnly: "",     // what the Library shows when it opens next: "" or "failed"
   matchFor: null,      // the Spotify download whose "Pick another match" window is open
   update: null,        // what the last look at GitHub found: { behind, changes, can_update, reason, ... }
   updateChecking: false,

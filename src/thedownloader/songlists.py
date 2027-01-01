@@ -158,7 +158,8 @@ def _table(text: str) -> tuple[list[dict[str, str]], bool] | None:
 
 
 def _from_row(row: dict[str, str], milliseconds: bool) -> Item | None:
-    title, artist = row.get("title", ""), ", ".join(part.strip() for part in row.get("artist", "").split(";") if part.strip())
+    title, artists = row.get("title", ""), [part.strip() for part in row.get("artist", "").split(";") if part.strip()]
+    artist = ", ".join(artists)
     if not title:
         return None
     found = _SPOTIFY_ID.search(row.get("id", ""))
@@ -169,7 +170,7 @@ def _from_row(row: dict[str, str], milliseconds: bool) -> Item | None:
         "spotify", found.group(1) if found else own_id(artist, title), f"https://open.spotify.com/track/{found.group(1)}" if found else "",
         title[:500], artist[:500], row.get("album", "")[:500], _seconds(row.get("length", ""), milliseconds),
         cover if covers.allowed(cover) else "", int(row["number"]) if row.get("number", "").isdecimal() else 0,
-        year.group() if year else "", isrc if _ISRC.match(isrc) else "")
+        year.group() if year else "", isrc if _ISRC.match(isrc) else "", artists=artists if len(artists) > 1 else [])
 
 
 def _lines(text: str) -> tuple[list[Item], list[dict]]:

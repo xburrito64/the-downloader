@@ -1966,3 +1966,12 @@ Wrapped presents lie under the lantern tree until their folder is moved away.
 - The playlist's window says that there is a second one with this name, and how many songs it has. One that does not hang says how many of its songs are on this PC already.
 
 **What was tested.** `tests/test_tree.py`: the better fit, equals, by hand, folders of their own, a picture, deleted, renamed, on the phone. In the pretend app with a small twin of a bigger playlist. Not tested with real twins: by then the owner had deleted one and renamed the other.
+
+## The last look before 1.2 (Jan 1, 2027)
+
+Every page and window at 900 by 620, 1120 by 760 and 1920 by 1017, all texts, and songs from the search to the phone. What was found and changed:
+
+- **Giant covers in the Queue and the Library.** The Settings page's shared style sheet had the name "rows" in common with the lists. It has a name of its own now, and `tests/test_looks.py` watches that no shared sheet reaches another page.
+- **An artist with a comma is one artist.** "Tyler, The Creator" was written into files as two. Spotify and YouTube Music send the names one by one, and now they are kept that way (`artists` in `providers/base.py`). Songs that were saved before keep what they have. A plain list that gives all names in one text is still cut at the commas.
+- **Spotify can be set up with the mascot later too.** Settings, Spotify, "Show me how" goes straight to the green house of the welcome. Before, whoever skipped it only found dry instructions.
+- "See them in the Library" shows only the songs that did not download. The mushrooms walk in front of the grass in the village. Dates are written the same everywhere. In a small window all buttons of the Queue fit in one line while it downloads.

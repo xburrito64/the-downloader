@@ -230,7 +230,7 @@
         <div class="more">
           {#if twin?.up && !card.up}<p>Spotify has two playlists with this name. The other one, with {plural(twin.total, "song")}, hangs in the tree.</p>
           {:else if twin && !twin.up && card.up}<p>Spotify has a second playlist with this name, with {plural(twin.total, "song")}. It waits under the roots.</p>{/if}
-          {#if one.failed}<p>{plural(one.failed, "song")} couldn't be downloaded. <button class="link" onclick={() => (app.screen = "library")}>Look in the Library</button></p>{/if}
+          {#if one.failed}<p>{plural(one.failed, "song")} couldn't be downloaded. <button class="link" onclick={() => { app.libraryOnly = "failed"; app.screen = "library"; }}>See them in the Library</button></p>{/if}
           {#if one.aside.length && !showAside}<p>{plural(one.aside.length, "song")} left out by you. <button class="link" onclick={() => (showAside = true)}>Show</button></p>{/if}
           {#if one.gone}<p>{plural(one.gone, "song")} left this playlist on {from}. {one.gone === 1 ? "Your file stays." : "Your files stay."}</p>{/if}
           {#if one.left_out.length}<p title={one.left_out.map((entry) => entry.title || entry.why).join("\n")}>{one.left_out.length === 1 ? "1 entry can't" : `${one.left_out.length} entries can't`} be downloaded, such as podcasts or files of your own.</p>{/if}

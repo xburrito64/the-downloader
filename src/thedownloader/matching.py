@@ -300,7 +300,8 @@ class Matcher:
             if video_id and title and result.get("isAvailable", True):
                 items.setdefault(video_id, Item(
                     "spotify", f"song:{video_id}", "", title, ", ".join(a["name"] for a in result.get("artists") or [] if a and a.get("name")),
-                    (result.get("album") or {}).get("name") or "", _duration(result), _art(result), match_id=video_id))
+                    (result.get("album") or {}).get("name") or "", _duration(result), _art(result), match_id=video_id,
+                    artists=[a["name"] for a in result.get("artists") or [] if a and a.get("name")]))
         return list(items.values())
 
     def _from_album(self, item: Item, found: _Found) -> None:

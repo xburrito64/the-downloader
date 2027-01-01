@@ -451,7 +451,7 @@
         {/if}
         {#if !words && !app.lists.looking && cards.length}
           {#if away && !coming}<button class="link" title="Finished songs that are still in the download folder" onclick={() => (app.putAwayOpen = true)}>Put away {away}</button>{/if}
-          {#if failed && !total && !coming && !app.lists.problem && !endsSoon}<button class="link" onclick={() => (app.screen = "library")}>See the Library</button>{/if}
+          {#if failed && !total && !coming && !app.lists.problem && !endsSoon}<button class="link" onclick={() => { app.libraryOnly = "failed"; app.screen = "library"; }}>See which</button>{/if}
           {#if wantsLogin}<button class="link" onclick={login}>Log in to Spotify</button>{:else}<button class="link" onclick={look}>Look again</button>{/if}
           {#if app.lists.kept && !app.lists.kept.on && app.lists.logged_in}<button class="link" onclick={saveAll}>Save my playlists</button>{/if}
         {/if}

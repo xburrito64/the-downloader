@@ -29,6 +29,12 @@ class Item:
     isrc: str = ""  # international recording code; helps find the exact same recording
     # Spotify only: the YouTube video chosen as the audio source. Empty means "pick the best match".
     match_id: str = ""
+    # The same as artist, name by name, where the service says so. A comma alone does not tell: "Tyler, The Creator" is one.
+    artists: list[str] = field(default_factory=list)
+
+    @property
+    def each_artist(self) -> list[str]:
+        return self.artists if self.artists and ", ".join(self.artists) == self.artist else self.artist.split(", ") if self.artist else []
 
 
 @dataclass

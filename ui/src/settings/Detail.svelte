@@ -66,6 +66,7 @@
   }
   // ---- updates
   const version = $derived(status?.version);
+  const made = $derived(version?.date ? day(new Date(`${version.date}T12:00`) / 1000) : "");   // when this version came out
   let updating = $state(false);
   async function update() {
     updating = true;
@@ -124,15 +125,15 @@
       <div class="what"><h3 class="good">Connected{status.spotify_login_ends ? ` until ${day(status.spotify_login_ends)}` : ""}</h3><p>Spotify ends every login after six months. Logging in again starts them anew.</p></div>
       <div class="line"><button class="tap" onclick={login} disabled={waiting}>{waiting ? "Waiting for the browser" : "Log in again"}</button><button class="tap" onclick={logout}>Log out</button></div>
     {:else}
-      <div class="what"><h3>Not connected</h3><p>{s.spotify_client_id ? "One click, then say yes in your browser." : "It needs Spotify Premium and an access of your own. That is the part below."}</p></div>
-      <div class="line"><button class="tap main" onclick={login} disabled={waiting || !s.spotify_client_id}>{waiting ? "Waiting for the browser" : "Log in to Spotify"}</button></div>
+      <div class="what"><h3>Not connected</h3><p>{s.spotify_client_id ? "One click, then say yes in your browser." : "It needs Spotify Premium and an access of your own. The mascot can walk you through it."}</p></div>
+      <div class="line">{#if s.spotify_client_id}<button class="tap main" onclick={login} disabled={waiting}>{waiting ? "Waiting for the browser" : "Log in to Spotify"}</button>{:else}<button class="tap main" onclick={() => { app.walkTo = "spotify"; set("welcomed", false); }}>Show me how</button>{/if}</div>
     {/if}
   </div>
-  {@render fold("Your access at Spotify", s.spotify_client_id ? "Set up once, you can leave it alone" : "Set it up once")}
-  {#if open || !s.spotify_client_id}
+  {@render fold("Your access at Spotify", s.spotify_client_id ? "Set up once, you can leave it alone" : "Or do it by yourself")}
+  {#if open}
     <div class="inside">
       <ol>
-        <li>Open <b>developer.spotify.com/dashboard</b>, log in and create an app. Pick <b>Web API</b>.</li>
+        <li>Open <b>developer.spotify.com/dashboard</b>, log in and create an app. If it asks for an API, tick <b>Web API</b>.</li>
         <li>Give it this redirect address: <span class="line"><code>{status?.spotify_redirect_uri}</code><button class="tap" onclick={copy}>{copied ? "Copied" : "Copy"}</button></span></li>
         <li>Agree to the terms and save. Then copy its Client ID into this box.{@render box("spotify_client_id", "Client ID")}</li>
       </ol>
@@ -167,7 +168,7 @@
   <div class="row">
     <div class="what">
       <h3 class={app.update?.can_update ? "loud" : ""}>{app.update?.behind ? "A new version is ready" : version?.number ? `Version ${version.number}` : "Version"}</h3>
-      <p>{app.update?.behind ? app.update.reason || "The app closes, updates and opens again. Your downloads and settings stay." : app.update ? `The newest there is. From ${version?.date}.` : version?.date ? `From ${version.date}.` : ""}</p>
+      <p>{app.update?.behind ? app.update.reason || "The app closes, updates and opens again. Your downloads and settings stay." : app.update ? `The newest there is.${made ? ` From ${made}.` : ""}` : made ? `From ${made}.` : ""}</p>
     </div>
     <div class="line">
       {#if app.update?.can_update}<button class="tap main" onclick={update} disabled={updating || !windowApi()}>{updating ? "Getting the update" : "Update and restart"}</button>

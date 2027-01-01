@@ -6,9 +6,10 @@
 
   const PAGE = 60;
   let search = $state("");
-  let only = $state("");            // "" = everything, "failed" = what didn't download, "gone" = files that are gone
-  let failed = $state(0);           // how many in the whole Library didn't download
+  let only = $state(app.libraryOnly);            // "" = everything, "failed" = what didn't download, "gone" = files that are gone
+  let failed = $state(app.libraryOnly ? 1 : 0);   // until it was counted; how many in the whole Library didn't download
   let gone = $state(0);             // how many files are neither where they were saved, nor in the music folder, nor on the phone
+  app.libraryOnly = "";
   let entries = $state([]);
   let complete = $state(false);   // true once the last page has been loaded
   let loading = false;

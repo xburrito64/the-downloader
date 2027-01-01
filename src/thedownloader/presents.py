@@ -218,7 +218,7 @@ class Presents:
                 with open(source, "rb") as old, open(file, "xb") as new:
                     shutil.copyfileobj(old, new, 1024 * 1024)
             # In any player the present is one album, in its own order.
-            tagging.retag(file, Item("", "", "", words["title"], words["artist"], title, track_number=number, year=words["year"]), words["cover"])
+            tagging.retag(file, Item("", "", "", words["title"], words["artist"], title, track_number=number, year=words["year"], artists=words["artists"]), words["cover"])
             key = hashlib.sha1(words["cover"]).hexdigest() if words["cover"] else ""
             if key:
                 pictures.setdefault(key, words["cover"])

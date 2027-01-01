@@ -1,9 +1,11 @@
 """Songs that were moved, playlists that share songs, and putting away. The songs are real, tiny opus files."""
+import json
 import os
 import shutil
 import subprocess
 import time
 import unittest
+from dataclasses import asdict
 from pathlib import Path
 from unittest import mock
 
@@ -95,6 +97,29 @@ class Recognising(CollectionCase):
         path.write_bytes(Songs.made)
         tagging.tag(path, item, None)
         return path
+
+    def test_an_artist_with_a_comma_is_one_artist(self):
+        from mutagen import File
+        from thedownloader.providers.spotify import _to_item
+        names = ["Tyler, The Creator", "Kali Uchis"]
+        from_spotify = _to_item({"id": "x", "name": "See You Again", "artists": [{"name": name} for name in names]})
+        kept = Item(**json.loads(json.dumps(asdict(from_spotify))))  # as it waits in the queue
+        unknown = Item("spotify", "y", "", "Title", "One, Two")  # a list that does not tell them apart
+        for ending, codec in ((".opus", None), (".mp3", "libmp3lame"), (".m4a", "aac")):
+            path = self.music / f"song{ending}"
+            if not codec:
+                self.save(path, kept)
+            else:
+                subprocess.run([FFMPEG, "-v", "error", "-y", "-i", str(self.music / "song.opus"), "-map", "0:a", "-c:a", codec, str(path)], check=True)
+            for item, want in ((kept, names), (unknown, ["One", "Two"])):
+                tagging.tag(path, item, None)
+                self.assertEqual(File(path, easy=True)["artist"], [item.artist] if ending == ".m4a" else want, ending)
+            tagging.tag(path, kept, None)
+            words = tagging.read(path)
+            self.assertEqual((words["artist"], words["artists"]), (", ".join(names), [] if ending == ".m4a" else names))
+            self.assertTrue(tagging.retag(path, Item("", "", "", "New", words["artist"], artists=words["artists"]), None))
+            if ending != ".m4a":
+                self.assertEqual(File(path, easy=True)["artist"], names)
 
     def test_a_song_is_known_after_it_was_moved_and_renamed(self):
         path = self.save(self.music / "Jammies [Nov 2026]" / "totally different.opus", track(1))

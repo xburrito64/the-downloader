@@ -51,7 +51,7 @@ def _tag_opus(path: Path, item: Item, cover: bytes | None) -> None:
 
     audio = OggOpus(path)
     audio["title"] = item.title
-    audio["artist"] = item.artist.split(", ") if item.artist else []
+    audio["artist"] = item.each_artist
     if item.album:
         audio["album"] = item.album
     if item.track_number:
@@ -101,7 +101,7 @@ def _tag_mp3(path: Path, item: Item, cover: bytes | None) -> None:
         tags = ID3()
     tags.setall("TIT2", [TIT2(encoding=3, text=item.title)])
     if item.artist:
-        tags.setall("TPE1", [TPE1(encoding=3, text=item.artist.split(", "))])
+        tags.setall("TPE1", [TPE1(encoding=3, text=item.each_artist)])
     if item.album:
         tags.setall("TALB", [TALB(encoding=3, text=item.album)])
     if item.track_number:
@@ -239,11 +239,11 @@ def tag(path: Path, item: Item, cover: bytes | None) -> None:
 # ---- presents ---------------------------------------------------------------
 
 def read(path: Path) -> dict:
-    """What a song says about itself: {"title", "artist", "year", "seconds", "cover"}. Empty where it says nothing."""
+    """What a song says about itself: {"title", "artist", "artists", "year", "seconds", "cover"}. Empty where it says nothing."""
     from mutagen import File
     from mutagen.flac import Picture
 
-    words = {"title": "", "artist": "", "year": "", "seconds": 0, "cover": None}
+    words = {"title": "", "artist": "", "artists": [], "year": "", "seconds": 0, "cover": None}
     try:
         easy, full = File(path, easy=True), File(path)
         if easy is None or full is None:
@@ -251,6 +251,8 @@ def read(path: Path) -> dict:
         words["seconds"] = round(getattr(full.info, "length", 0) or 0)
         for name, key in (("title", "title"), ("artist", "artist"), ("year", "date")):
             words[name] = ", ".join(str(value) for value in (easy.get(key) or []))
+        if path.suffix.lower() != ".m4a":  # there, all of them are one text
+            words["artists"] = [str(value) for value in easy.get("artist") or []]
         if getattr(full, "pictures", None):  # flac
             words["cover"] = full.pictures[0].data
         elif full.tags is not None and hasattr(full.tags, "getall"):  # mp3
