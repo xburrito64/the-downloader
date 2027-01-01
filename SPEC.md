@@ -1967,7 +1967,7 @@ Wrapped presents lie under the lantern tree until their folder is moved away.
 
 **What was tested.** `tests/test_tree.py`: the better fit, equals, by hand, folders of their own, a picture, deleted, renamed, on the phone. In the pretend app with a small twin of a bigger playlist. Not tested with real twins: by then the owner had deleted one and renamed the other.
 
-## The last look before 1.2 (Jan 1, 2027)
+## The last look before 2.0 (Jan 1, 2027)
 
 Every page and window at 900 by 620, 1120 by 760 and 1920 by 1017, all texts, and songs from the search to the phone. What was found and changed:
 
@@ -1977,3 +1977,11 @@ Every page and window at 900 by 620, 1120 by 760 and 1920 by 1017, all texts, an
 - "See them in the Library" shows only the songs that did not download. The mushrooms walk in front of the grass in the village. Dates are written the same everywhere. In a small window all buttons of the Queue fit in one line while it downloads.
 
 **What was tested.** 265 checks. Three real songs from a song list and the search, downloaded with their tags. The setup in a scratch folder with its own data: installed as 1.1.3, then updated to a trial 1.2.0 while the app was open (11 seconds). The settings and the library had been written by the real 1.1.3 and were the same afterwards. Removed, and installed fresh: the welcome comes up. Not tested: fetching the update from GitHub itself, because there is no release with a setup file yet, and another PC.
+
+## Release 2.0 (Jan 1, 2027)
+
+It was planned as 1.2. The owner made it 2.0, because it feels worth it: the lantern tree, Put away, the phone, presents, lyrics, the village and the setup file are all new since 1.1.3.
+
+- The version is now 2.0.0 (`pyproject.toml`, `ui/package.json` and both lock files), tagged `v2.0.0`, and published on GitHub as "THE Downloader 2.0". It is the first release with `THE-Downloader-Setup.exe` attached.
+- A release is made as a draft first and published once the setup file is there, so no copy ever finds a release without its file.
+- The app shows the bold headlines of the release text as "what is new", so they have to make sense alone.
