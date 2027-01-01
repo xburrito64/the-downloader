@@ -163,6 +163,11 @@
   .smoke i:nth-child(2) { animation-delay: 1.7s; } .smoke i:nth-child(3) { animation-delay: 3.4s; }
   @keyframes puff { 0% { opacity: 0; transform: none; } 12% { opacity: .5; } 100% { opacity: 0; transform: translate(16px, -54px) scale(1.7); } }
 
+  /* Without motion the smoke stands still over the chimney */
+  :global(.calm) .smoke i { animation: none; opacity: .5; transform: translate(3px, -12px); }
+  :global(.calm) .smoke i:nth-child(2) { opacity: .36; transform: translate(9px, -30px) scale(1.34); }
+  :global(.calm) .smoke i:nth-child(3) { opacity: .2; transform: translate(6px, -51px) scale(1.67); }
+
   /* The signpost, rammed into the ground behind the house */
   .post { position: absolute; display: grid; align-content: start; gap: 5px; width: var(--wide); animation: settle 240ms ease-out 260ms both; }
   .post::before { content: ""; position: absolute; left: 9px; top: -12px; bottom: 0; width: 9px; background: linear-gradient(to right, #7b6a86 0 3px, #574a6c 3px 6px, #352d52 6px); }

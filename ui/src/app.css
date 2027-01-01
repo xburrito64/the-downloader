@@ -73,10 +73,10 @@ input { user-select: text; }
   background-repeat: no-repeat;
 }.problem { color: var(--rose); font-weight: 700; }
 
-/* "reduce motion": everything changes instantly */
-.calm *, .calm *::before, .calm *::after { animation-duration: 1ms !important; transition-duration: 1ms !important; }
+/* "reduce motion": everything changes instantly, and nothing repeats: a movement of 1 ms over and over is a flicker */
+.calm *, .calm *::before, .calm *::after { animation-duration: 1ms !important; animation-iteration-count: 1 !important; transition-duration: 1ms !important; }
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { animation-duration: 1ms !important; transition-duration: 1ms !important; }
+  *, *::before, *::after { animation-duration: 1ms !important; animation-iteration-count: 1 !important; transition-duration: 1ms !important; }
 }
 
 /* Scrolling lists fade out just above the forest floor instead of ending in a hard cut. */

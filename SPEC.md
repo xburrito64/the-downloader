@@ -1931,6 +1931,7 @@ Wrapped presents lie under the lantern tree until their folder is moved away.
 - **One line per setting.** The long explanation opens with "?". What is needed once in a year is folded away.
 - **The houses stand on the forest's own ground.** `settings/art.js` knows the ground line and the path from `design/make_forest.py` and puts each house on the height that is really there, whatever the window's width. Grass grows over its foot, it throws a shade, and its door lights the ground. Whoever changes the ground in `make_forest.py` has to change it there too.
 - **Every window size.** In a bigger window the houses are drawn bigger, not stretched, so one dot stays as big as the forest's. In a very wide window they stay together in the middle; in a tall one the settings come down to the signpost.
+- **With "Reduced" motion nothing repeats.** A movement shortened to 1 ms and repeated forever is a flicker; the owner saw it in the chimney's smoke. `app.css` now lets every movement run only once there, and the smoke stands still.
 - **File names have to contain {title} (or {id}),** and only words the app knows. Before, a typing mistake could have given every song the same name.
 
 **Where it is.** `ui/src/screens/Settings.svelte` is the village, `ui/src/settings/desk.svelte.js` holds what can be set and in which group, without any looks.
