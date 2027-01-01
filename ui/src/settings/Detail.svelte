@@ -91,8 +91,8 @@
   <label class="field"><span>{title}</span><input class="well" spellcheck="false" autocomplete="off" value={s[key]} onblur={(event) => type(key, event.currentTarget)} onkeydown={enter}></label>
 {/snippet}
 
-{#snippet fold(title, line)}
-  <button class="fold" aria-expanded={open} onclick={() => (open = !open)}><i></i><span><b>{title}</b> {line}</span></button>
+{#snippet fold(title, line, shown = open)}
+  <button class="fold" aria-expanded={shown} onclick={() => (open = !open)}><i></i><span><b>{title}</b> {line}</span></button>
 {/snippet}
 
 {#if what === "places"}
@@ -190,7 +190,7 @@
   {/if}
 
 {:else if what === "checks"}
-  {@render fold("What the app needs", bad.length ? `${bad.map((check) => check.name).join(" and ")} missing` : "Everything is there")}
+  {@render fold("What the app needs", bad.length ? `${bad.map((check) => check.name).join(" and ")} missing` : "Everything is there", open || bad.length > 0)}
   {#if open || bad.length}
     <div class="inside">
       <ul class="checks">

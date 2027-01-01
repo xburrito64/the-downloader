@@ -609,7 +609,7 @@ class DownloadQueue:
             if reason == LOGIN_UNREADABLE:
                 # The login chosen in Settings cannot be read, and waiting does not change that. Going on
                 # would only make the rest of the list fail one by one.
-                self._pause_rest("The YouTube login could not be read (close the browser, or change Settings > YouTube login)")
+                self._pause_rest("The YouTube login could not be read (close the browser, or change the login under Settings > YouTube)")
 
     # ---- a broken engine -------------------------------------------------
 

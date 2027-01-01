@@ -1,4 +1,4 @@
-// What can be set, sorted into five groups, without any looks. The three versions of the page all read it from here.
+// What can be set, sorted into five groups, without any looks. The houses of the village (screens/Settings.svelte) show it.
 import { api, windowApi } from "../lib/api.js";
 import { day } from "../lib/format.js";
 import { app, attempt, loadLists, notify, refreshStatus, saveSettings } from "../lib/state.svelte.js";

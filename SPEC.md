@@ -1918,3 +1918,21 @@ Wrapped presents lie under the lantern tree until their folder is moved away.
 **What was tested.** Installing, updating while the app is open, and removing, in a scratch folder. The installed app without any helper program on the PC: everything is found, and YouTube really gives it sound. With a pretend internet: cut off twice, a damaged file, a missing file, a locked file, closed half way. Windows Defender finds nothing. Not tested: a PC without WebView2 (some Windows 10), another PC than the owner's, and the warning itself, which only comes for a downloaded file.
 
 **Still to come:** a welcome when the app opens for the first time (where the music goes, and Spotify step by step), after the new Settings page, so both get the same look.
+
+## The Settings page is a village (Jan 1, 2027)
+
+**Why.** The page had grown with every feature until it was one long green list. The owner: everything is "just there". Three versions were built to compare (a village, a hollow tree with an animal in each room, a notebook written in sentences). The owner chose the village.
+
+**What it is.** Five mushroom houses at night, one for each group: Songs, Comes along (lyrics, covers, order), Spotify, YouTube, The app. Under each name stands how things are. A house where nobody is logged in is dark, and "!" shows where something waits. A click: the house hops to the left, the others duck into the ground, and the settings open beside it. A signpost leads to the other houses.
+
+**Decisions.**
+
+- **Everything saves by itself.** There is no Save button; typed text is saved when its box is left.
+- **One line per setting.** The long explanation opens with "?". What is needed once in a year is folded away.
+- **The houses stand on the forest's own ground.** `settings/art.js` knows the ground line and the path from `design/make_forest.py` and puts each house on the height that is really there, whatever the window's width. Grass grows over its foot, it throws a shade, and its door lights the ground. Whoever changes the ground in `make_forest.py` has to change it there too.
+- **Every window size.** In a bigger window the houses are drawn bigger, not stretched, so one dot stays as big as the forest's. In a very wide window they stay together in the middle; in a tall one the settings come down to the signpost.
+- **File names have to contain {title} (or {id}),** and only words the app knows. Before, a typing mistake could have given every song the same name.
+
+**Where it is.** `ui/src/screens/Settings.svelte` is the village, `ui/src/settings/desk.svelte.js` holds what can be set and in which group, without any looks.
+
+**What was tested.** Nine window sizes from 900 by 620 to 2560 by 1377, an odd width, a display at 125 percent, every step of the hop, no motion, not logged in, login ending soon, ffmpeg missing, a new version ready.

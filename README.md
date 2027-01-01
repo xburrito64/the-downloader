@@ -91,9 +91,9 @@ No client secret is needed. The login is stored on your PC only, in `%LOCALAPPDA
 
 ## Updates
 
-The app looks for a new version a few seconds after it opens, and **Settings → Updates** has a **Check for updates** button. When a new version is ready, the status bar says so. **Update and restart** closes the app, updates it in a small window of its own, and opens it again. A copy from the setup fetches the new setup for that and checks it first; a copy from the source uses git, uv and npm. Your downloads, history and settings stay as they are.
+The app looks for a new version a few seconds after it opens, and **Settings → The app** has a **Look for a new one** button. When a new version is ready, the status bar says so. **Update and restart** closes the app, updates it in a small window of its own, and opens it again. A copy from the setup fetches the new setup for that and checks it first; a copy from the source uses git, uv and npm. Your downloads, history and settings stay as they are.
 
-The engine that talks to YouTube (yt-dlp, with ytmusicapi for finding songs) renews itself in between, from PyPI. See **Settings → Engine**.
+The engine that talks to YouTube (yt-dlp, with ytmusicapi for finding songs) renews itself in between, from PyPI. See **Settings → The app**.
 
 ## Where things go
 

@@ -74,6 +74,12 @@ class Api(QueueCase):
         self.assertFalse(json.loads((self.folder / "config.json").read_text())["easy_on_youtube"])
         self.assertEqual(self.call("PUT", "/api/settings", {"max_parallel_downloads": 99})[0], 422)
 
+    def test_a_file_name_has_to_tell_songs_apart(self):
+        for wrong in ("{nonsense}", "{artist}", "My song", "{title} {nonsense}", " "):
+            self.assertEqual(self.call("PUT", "/api/settings", {"spotify_template": wrong})[0], 422, wrong)
+        for right in ("{track} - {title}", "{artist}/{album}/{title}", "{id}"):
+            self.assertEqual(self.call("PUT", "/api/settings", {"spotify_template": right})[1]["spotify_template"], right)
+
 
 class Library(QueueCase):
     def test_a_library_from_before_opens_as_it_was(self):

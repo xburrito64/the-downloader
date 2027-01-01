@@ -19,7 +19,7 @@ CONNECTION = "The connection dropped. Check your internet, then try again."
 NO_MATCH = "No sure match on YouTube Music. Use Other match to pick one or search for it yourself."
 # The YouTube login chosen in Settings could not be read (Chrome-based browsers lock it while they are open).
 LOGIN_UNREADABLE = ("The YouTube login from your browser could not be read: Chrome-based browsers such as Opera GX lock it "
-                    "while they are open. Close the browser completely, or switch Settings > YouTube login to Firefox or Off.")
+                    "while they are open. Close the browser completely, or switch the login under Settings > YouTube to Firefox or Nobody.")
 PRIVATE = "This video is private."
 MEMBERS_ONLY = "This video is for channel members only."
 WRONG_COUNTRY = "This video is not available in your country."

@@ -289,12 +289,18 @@ def _apply_settings(settings: config.Settings, body: dict) -> None:
 
     for key in ("youtube_subdir", "spotify_subdir", "youtube_template", "spotify_template"):
         if key in changes and not changes[key]:
-            raise ApiError(422, f"{key} must not be empty.")
+            raise ApiError(422, "A name is needed here.")
+    for key in ("youtube_template", "spotify_template"):
+        words = set(re.findall(r"\{(\w+)\}", changes.get(key, "{title}")))
+        if words - naming.WORDS:
+            raise ApiError(422, f"{{{min(words - naming.WORDS)}}} is not a word that can be filled in.")
+        if not words & {"title", "id"}:
+            raise ApiError(422, "{title} has to be in there, or all songs would get the same name.")
     if "output_dir" in changes and not Path(changes["output_dir"]).is_absolute():
         raise ApiError(422, "The output folder must be a full path, for example C:\\Music.")
     for key in ("youtube_subdir", "spotify_subdir"):
         if key in changes and (Path(changes[key]).is_absolute() or ".." in Path(changes[key]).parts):
-            raise ApiError(422, f"{key} must be a folder name inside the output folder.")
+            raise ApiError(422, "This has to be the name of a folder, not a place somewhere else.")
     if changes.get("music_dir") or (settings.music_dir and "output_dir" in changes):
         music = Path(changes.get("music_dir", settings.music_dir))
         downloads = Path(changes.get("output_dir", settings.output_dir))
