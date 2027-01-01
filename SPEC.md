@@ -1917,7 +1917,6 @@ Wrapped presents lie under the lantern tree until their folder is moved away.
 
 **What was tested.** Installing, updating while the app is open, and removing, in a scratch folder. The installed app without any helper program on the PC: everything is found, and YouTube really gives it sound. With a pretend internet: cut off twice, a damaged file, a missing file, a locked file, closed half way. Windows Defender finds nothing. Not tested: a PC without WebView2 (some Windows 10), another PC than the owner's, and the warning itself, which only comes for a downloaded file.
 
-**Still to come:** a welcome when the app opens for the first time (where the music goes, and Spotify step by step), after the new Settings page, so both get the same look.
 
 ## The Settings page is a village (Jan 1, 2027)
 
@@ -1937,3 +1936,19 @@ Wrapped presents lie under the lantern tree until their folder is moved away.
 **Where it is.** `ui/src/screens/Settings.svelte` is the village, `ui/src/settings/desk.svelte.js` holds what can be set and in which group, without any looks.
 
 **What was tested.** Nine window sizes from 900 by 620 to 2560 by 1377, an odd width, a display at 125 percent, every step of the hop, no motion, not logged in, login ending soon, ffmpeg missing, a new version ready.
+
+## The welcome at the first start (Jan 1, 2027)
+
+**What it is.** Somebody new arrives in the village of the Settings page, and it is dark, because nobody has moved in yet. The mascot walks in and then from house to house. Each thing that is settled sends a firefly through the door, and the house lights up: first where the music goes, then Spotify, and the other three by themselves.
+
+**Decisions.**
+
+- **Two things only:** the folders and Spotify. Everything else has good defaults. Every step can be left out, and "Skip all this" is always there.
+- **Spotify in four small pages** (open the page, fill in the form, paste the Client ID, say yes), because it is the one part nobody understands alone. Each line of the form has a Copy button. The ID is found in whatever is pasted and saved at once.
+- **It says Spotify Premium is needed.** Spotify's own pages say so today. The Settings page called it "a free access" before; that was wrong and is corrected.
+- **A login that got stuck can be started again at once.** Spotify shows mistakes only in the browser, so the app never hears of them and would wait five minutes. "It shows an error" names the two usual mistakes and stops the waiting.
+- **Who sees it:** whoever has no settings file. Everybody from before counts as welcomed (`welcomed` in `config.py`). Closed half way, it comes again next time. Settings, The app, "Walk again" shows it once more.
+
+**Where it is.** `ui/src/screens/Welcome.svelte`. The village's stage (ground, sizes, night) is shared with the Settings page in `ui/src/settings/stage.js`.
+
+**What was tested.** The whole walk with a pretend Spotify: a wrong ID, an ID with words around it, a refused login, a stuck one, no Spotify, something missing, skipping, walking again, no motion; windows from 900 by 620 to 2560 by 1377. In the real window with empty data. Not tested: making a new app on Spotify's real page, so its wording could differ a little from ours.

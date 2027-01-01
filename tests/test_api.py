@@ -7,7 +7,7 @@ import urllib.request
 from unittest import mock
 
 from tests.helpers import FakeProvider, QueueCase, song
-from thedownloader import pacing, server
+from thedownloader import config, pacing, server, spotify_auth
 from thedownloader.api import AppState
 from thedownloader.errors import SLOW_DOWN
 from thedownloader.providers.base import Resolved
@@ -73,6 +73,30 @@ class Api(QueueCase):
         self.assertFalse(self.call("PUT", "/api/settings", {"easy_on_youtube": False})[1]["easy_on_youtube"])
         self.assertFalse(json.loads((self.folder / "config.json").read_text())["easy_on_youtube"])
         self.assertEqual(self.call("PUT", "/api/settings", {"max_parallel_downloads": 99})[0], 422)
+
+    def test_the_welcome_is_only_for_somebody_new(self):
+        file = self.folder / "new.json"
+        self.assertFalse(config.load(file).welcomed)
+        config.save(config.load(file), file)
+        self.assertFalse(config.load(file).welcomed, "closed half way: it comes again")
+        file.write_text('{"mode": "video"}')
+        self.assertTrue(config.load(file).welcomed, "somebody from before the welcome existed")
+        self.assertFalse(self.call("PUT", "/api/settings", {"welcomed": False})[1]["welcomed"])
+
+    def test_a_login_that_got_stuck_can_be_started_again(self):
+        opened = []
+        port = mock.patch.object(spotify_auth, "REDIRECT_PORT", 0)   # any free one, so a real login is never in the way
+        port.start()
+        self.addCleanup(port.stop)
+        self.state.open_page = lambda address: opened.append(address) or True
+        self.assertEqual(self.call("POST", "/api/spotify/dashboard")[0], 200)
+        self.call("PUT", "/api/settings", {"spotify_client_id": "a" * 32})
+        for count in (2, 3):
+            self.assertEqual(self.call("POST", "/api/spotify/login")[1]["state"], "waiting")
+            self.until(lambda: len(opened) == count)
+            self.assertEqual(self.call("POST", "/api/spotify/stop")[1]["state"], "idle")
+        self.assertEqual([address.split("?")[0] for address in opened],
+                         [spotify_auth.DASHBOARD, *[spotify_auth.AUTHORIZE_URL] * 2])
 
     def test_a_file_name_has_to_tell_songs_apart(self):
         for wrong in ("{nonsense}", "{artist}", "My song", "{title} {nonsense}", " "):

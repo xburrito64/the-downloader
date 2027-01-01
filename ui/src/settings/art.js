@@ -139,6 +139,9 @@ const grassAt = (x) => Math.floor(364 + wave(x, [3, 3, .4], [2, 7, 1.9]));
 const pathAt = (x) => 379 + wave(x, [2.5, 2, 2.2], [1.2, 5, .3]);
 const halfAt = (x) => 3.2 + wave(x, [.9, 4, 1.1], [.6, 9, 2]);
 
+/** The middle of the dirt path at an art column, counted up from the window's bottom edge. */
+export const pathRow = (x) => LOW - Math.round(pathAt(x));
+
 /** How high above the window's bottom edge a house stands at art column x. back: a little further away. */
 export function footing(x, half, back) {
   let low = 0;

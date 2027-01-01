@@ -76,7 +76,7 @@ class Blocked(QueueCase):
                 blocked.set()
                 ids = self.add(queue, [song(n) for n in range(first, first + 12)])
                 queue.start()
-                self.until(lambda: queue.pace()["hold"] == kind)
+                self.until(lambda: queue.pace()["hold"] == kind and "running" not in self.statuses(ids))
                 self.assertLessEqual(len(youtube.asked), 2)  # only what was already on its way
                 self.assertEqual(self.statuses(ids), ["queued"] * 12)
                 time.sleep(0.5)  # one careful try meanwhile, still blocked

@@ -81,7 +81,9 @@ For people who want to change the code. Not needed for using the app.
 
 If something is missing, the app says so in **Settings**, under "What the app needs".
 
-## Spotify setup (only for Spotify links)
+## Spotify setup (only for your Spotify playlists and links)
+
+The welcome at the first start goes through this with you, step by step. Spotify asks for a Premium account.
 
 1. Go to the [Spotify Developer Dashboard](https://developer.spotify.com/dashboard), log in, and create an app. Pick **Web API**.
 2. Add this Redirect URI: `http://127.0.0.1:43117/callback`

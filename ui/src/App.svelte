@@ -9,6 +9,7 @@
   import Queue from "./screens/Queue.svelte";
   import Library from "./screens/Library.svelte";
   import Settings from "./screens/Settings.svelte";
+  import Welcome from "./screens/Welcome.svelte";
   import MatchPicker from "./lib/MatchPicker.svelte";
   import PutAway from "./lib/PutAway.svelte";
   import ToPhone from "./lib/ToPhone.svelte";
@@ -228,6 +229,9 @@
   </header>
 
   <div class="body">
+    {#if app.settings?.welcomed === false}
+    <main class="all"><Welcome /></main>
+    {:else}
     <nav class="rail" aria-label="Screens">
       {#each tabs as tab (tab.id)}
         <button class="tab" aria-current={app.screen === tab.id ? "page" : null} onclick={() => (app.screen = tab.id)}>
@@ -270,6 +274,7 @@
         <Settings />
       {/if}
     </main>
+    {/if}
   </div>
 
   <footer class="statusbar" bind:offsetHeight={footHeight}>
@@ -348,6 +353,7 @@
   /* Behind a screen: the veil that keeps text readable, then the screen itself. The veil stops above the floor strip,
      so the forest floor shows plainly there. In front of everything: the floor with its mushrooms. */
   main { position: relative; }
+  main.all { grid-column: 1 / -1; }
   main:has(> :global(.place)) .veil { display: none; }   /* the lantern tree is a place of its own */
   .veil {
     position: absolute; inset: 0;

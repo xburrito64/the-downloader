@@ -124,7 +124,7 @@
       <div class="what"><h3 class="good">Connected{status.spotify_login_ends ? ` until ${day(status.spotify_login_ends)}` : ""}</h3><p>Spotify ends every login after six months. Logging in again starts them anew.</p></div>
       <div class="line"><button class="tap" onclick={login} disabled={waiting}>{waiting ? "Waiting for the browser" : "Log in again"}</button><button class="tap" onclick={logout}>Log out</button></div>
     {:else}
-      <div class="what"><h3>Not connected</h3><p>{s.spotify_client_id ? "One click, then say yes in your browser." : "It needs a free access of your own first. That is the part below."}</p></div>
+      <div class="what"><h3>Not connected</h3><p>{s.spotify_client_id ? "One click, then say yes in your browser." : "It needs Spotify Premium and an access of your own. That is the part below."}</p></div>
       <div class="line"><button class="tap main" onclick={login} disabled={waiting || !s.spotify_client_id}>{waiting ? "Waiting for the browser" : "Log in to Spotify"}</button></div>
     {/if}
   </div>
@@ -134,7 +134,7 @@
       <ol>
         <li>Open <b>developer.spotify.com/dashboard</b>, log in and create an app. Pick <b>Web API</b>.</li>
         <li>Give it this redirect address: <span class="line"><code>{status?.spotify_redirect_uri}</code><button class="tap" onclick={copy}>{copied ? "Copied" : "Copy"}</button></span></li>
-        <li>Copy its Client ID into this box.{@render box("spotify_client_id", "Client ID")}</li>
+        <li>Agree to the terms and save. Then copy its Client ID into this box.{@render box("spotify_client_id", "Client ID")}</li>
       </ol>
     </div>
   {/if}
@@ -188,6 +188,12 @@
       {#if motor.log.length}<ul>{#each motor.log as entry (entry.at)}<li><b>{day(entry.at)}</b> {entry.text}</li>{/each}</ul>{:else}<p>Nothing has happened yet.</p>{/if}
     </div>
   {/if}
+
+{:else if what === "welcome"}
+  <div class="row">
+    <div class="what"><h3>The welcome</h3><p>The walk through the village from the first start. Your settings stay.</p></div>
+    <div class="line"><button class="tap" onclick={() => set("welcomed", false)}>Walk again</button></div>
+  </div>
 
 {:else if what === "checks"}
   {@render fold("What the app needs", bad.length ? `${bad.map((check) => check.name).join(" and ")} missing` : "Everything is there", open || bad.length > 0)}

@@ -166,6 +166,9 @@ class AppState:
         self._next_resolve_id = 1
         self._lock = threading.Lock()
         self.spotify_login_state = "idle"  # "idle", "waiting", "done" or an error message
+        self.spotify_login_stop = threading.Event()
+        self.spotify_login_thread: threading.Thread | None = None
+        self.open_page = webbrowser.open
 
     def _news(self, event: dict) -> None:
         """Something happened in the engine: the window hears of it, and the playlist files may need another look."""
@@ -414,19 +417,36 @@ def create_app(state: AppState) -> Starlette:
         if state.spotify_login_state == "waiting":
             return {"state": "waiting"}
         state.spotify_login_state = "waiting"
+        stop = state.spotify_login_stop = threading.Event()
 
         def run() -> None:
             try:
-                spotify_auth.login(state.settings.spotify_client_id)
+                spotify_auth.login(state.settings.spotify_client_id, state.open_page, stop)
                 state.spotify_login_state = "done"
                 state.playlists.look()
+            except spotify_auth.Stopped:
+                state.spotify_login_state = "idle"
             except spotify_auth.SpotifyAuthError as exc:
                 state.spotify_login_state = str(exc)
             state.hub.publish({"type": "spotify", "state": state.spotify_login_state,
                                "logged_in": spotify_auth.is_logged_in()})
 
-        threading.Thread(target=run, name="spotify-login", daemon=True).start()
+        state.spotify_login_thread = threading.Thread(target=run, name="spotify-login", daemon=True)
+        state.spotify_login_thread.start()
         return {"state": "waiting"}
+
+    def spotify_login_stop(_request: Request, _body: dict):
+        """Stop waiting for the browser, so the login can be started again at once."""
+        state.spotify_login_stop.set()
+        if state.spotify_login_thread:
+            state.spotify_login_thread.join(4)   # its little listener has to be gone before the next one
+        return {"state": state.spotify_login_state}
+
+    def spotify_dashboard(_request: Request, _body: dict):
+        """Open the page where everybody makes the access of their own."""
+        if not state.open_page(spotify_auth.DASHBOARD):
+            raise ApiError(500, f"The browser did not open. Type {spotify_auth.DASHBOARD} into it yourself.")
+        return {"opened": True}
 
     def spotify_logout(_request: Request, _body: dict):
         spotify_auth.logout()
@@ -992,6 +1012,8 @@ def create_app(state: AppState) -> Starlette:
         route("/api/settings", "PUT", put_settings, with_body=True),
         route("/api/spotify/login", "POST", spotify_login),
         route("/api/spotify/logout", "POST", spotify_logout),
+        route("/api/spotify/stop", "POST", spotify_login_stop),
+        route("/api/spotify/dashboard", "POST", spotify_dashboard),
         route("/api/resolve", "POST", resolve, with_body=True),
         route("/api/resolve/{resolve_id:int}/items/{index:int}/candidates", "GET", candidates),
         route("/api/queue", "POST", add_to_queue, with_body=True),

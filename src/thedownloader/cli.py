@@ -52,7 +52,7 @@ def cmd_init_config(_args: argparse.Namespace) -> int:
     if file.exists():
         print(f"Settings file already exists: {file}")
         return 0
-    config.save(config.Settings())
+    config.save(config.load())
     print(f"Created settings file with defaults: {file}")
     return 0
 

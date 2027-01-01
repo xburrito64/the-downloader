@@ -6,7 +6,7 @@
   import { app } from "../lib/state.svelte.js";
   import { GROUPS, doing } from "../settings/desk.svelte.js";
   import { HOUSE, ROWS, footing, house, paintGround } from "../settings/art.js";
-  import { mix } from "../lib/lanternArt.js";
+  import { eighth, lampsBetween, staging, watch } from "../settings/stage.js";
   import Rows from "../settings/Rows.svelte";
 
   let open = $state(""), mover = $state("");   // mover: the house that hops from the street to the front or back
@@ -16,13 +16,7 @@
   const group = $derived(GROUPS[at]);
   $effect(() => { api.lyrics().then((now) => (app.lyrics = now), () => {}); });
 
-  $effect(() => {
-    const look = () => { const box = place.getBoundingClientRect(); view = { w: box.width, h: box.height, left: box.left, under: innerHeight - box.bottom, wide: innerWidth }; };
-    const watch = new ResizeObserver(look);
-    watch.observe(place);
-    addEventListener("resize", look);
-    return () => { watch.disconnect(); removeEventListener("resize", look); };
-  });
+  $effect(() => watch(place, (now) => (view = now)));
 
   function go(id) {
     mover = !open ? id : !id ? open : "";
@@ -33,49 +27,29 @@
     if (open && event.key === "Escape" && !event.target.closest?.("input")) go("");
   }
 
-  // ---- where everything stands. The forest picture hangs centred at the window's bottom; its art columns are counted from its left edge.
-  const origin = $derived(Math.floor((view.wide - 1920) / 2) - view.left);
-  const column = (x) => Math.round((x - origin) / 3);
-  const eighth = (k) => Math.floor(k * 8) / 8;
-
-  /** The street: the houses grow with the window, and stay near each other when it is very wide. */
-  const street = $derived.by(() => {
-    const room = view.w - 36, k = eighth(Math.max(.875, Math.min(room / 5 / 172, view.h / 560, 2.25)));
-    const step = Math.min(room / 5, 250 * k), start = (view.w - step * 5) / 2;
-    return { k, step, spots: GROUPS.map((one, i) => stand(one.id, start + step * (i + .5), k, i % 2 === 1)) };
-  });
+  const stage = $derived(staging(view));
+  const street = $derived(stage.street);
   /** Inside: the whole page keeps to a width that is good to read, in the middle of a very wide window. */
   const inner = $derived.by(() => {
     const k = eighth(Math.max(1, Math.min((view.h - 320) / 260, view.w / 980, 1.5)));
     const side = Math.max(0, (view.w - 1380) / 2), wide = HOUSE.w * 3 * k;
-    return { k, side, room: side + wide + 46, spot: stand(open || mover || "songs", side + 22 + wide / 2, k, false) };
+    return { k, side, room: side + wide + 46, spot: stage.stand(open || mover || "songs", side + 22 + wide / 2, k, false) };
   });
-  function stand(id, x, k, back) {
-    const w = Math.round(HOUSE.w * k), h = Math.round(HOUSE.h * k), col = column(x), foot = footing(col, Math.round(15 * k), back);
-    return { id, x: col, k, foot, w: w * 3, h: h * 3, left: origin + 3 * (col - Math.floor(w / 2)), bottom: 3 * (foot - 1) - view.under };
-  }
   const hang = $derived(Math.max(88, view.h - inner.spot.bottom - inner.spot.h - 196 - 60 * (inner.k - 1)));   // the boards hang over the house
 
   // In a tall window the title and the panel come down to the signpost, as far as a long panel still has room.
   const drop = $derived(Math.round(Math.max(0, Math.min(hang - 200, view.h - 164 - 640))));
   const boards = $derived(Math.min(hang, drop + 190));
-  const pole = $derived({ x: column(inner.side + 36), foot: footing(column(inner.side + 36), 3, true) });
+  const pole = $derived({ x: stage.column(inner.side + 36), foot: footing(stage.column(inner.side + 36), 3, true) });
 
   // ---- the ground is painted again whenever somebody stands somewhere else
   let under = $state(), over = $state();
-  /** The night that lies over the forest, as in .night below, so that new grass is as blue as the old. */
-  function tint(row) {
-    const y = 1 - (3 * (400 - row) - view.under) / view.h, t = y < .6 ? y / .6 : (y - .6) / .4;
-    return y < .6 ? ["#0c0c32", .82 - .32 * t] : [mix("#0e0e3a", "#0c0e32", Math.min(1, t)), .5 - .15 * Math.min(1, t)];
-  }
-  const from = $derived(Math.floor(-origin / 3)), cols = $derived(Math.ceil(view.w / 3) + 2);
   $effect(() => {
     if (!under || !view.w) return;
-    for (const canvas of [under, over]) { canvas.width = cols; canvas.height = ROWS; }
+    for (const canvas of [under, over]) { canvas.width = stage.cols; canvas.height = ROWS; }
     const houses = (open ? [inner.spot] : street.spots).map((spot) => ({ ...spot, lit: !doing(spot.id).dark }));
-    const gap = street.step / 3 - HOUSE.w * street.k, lamps = [];
-    if (!open) for (let i = 0; i < 4; i++) if (gap > (i ? 9 : 14)) lamps.push([Math.round((street.spots[i].x + street.spots[i + 1].x) / 2) + (i % 2 ? 2 : 4), ...(i % 2 ? ["#8fdcf0", "143, 220, 240"] : ["#c9a4ff", "190, 150, 255"])]);
-    paintGround(under, over, from, houses, lamps, open ? [pole.x, 400 - pole.foot] : null, street.k, tint);
+    const lamps = open ? [] : lampsBetween(street);
+    paintGround(under, over, stage.from, houses, lamps, open ? [pole.x, 400 - pole.foot] : null, street.k, stage.tint);
   });
 </script>
 
@@ -91,15 +65,15 @@
 
   {#if view.w}
     {#if open}
-      <nav class="post" aria-label="Settings" style:left="{origin + 3 * pole.x - 9}px" style:top="{boards}px" style:bottom="{3 * (pole.foot - 1) - view.under}px" style:--wide="{inner.spot.w - 12}px">
+      <nav class="post" aria-label="Settings" style:left="{stage.origin + 3 * pole.x - 9}px" style:top="{boards}px" style:bottom="{3 * (pole.foot - 1) - view.under}px" style:--wide="{inner.spot.w - 12}px">
         {#each GROUPS as one (one.id)}
           <button style:--tone={one.tone} aria-current={open === one.id ? "page" : null} onclick={() => go(one.id)}>{one.name}{#if doing(one.id).loud}<b>!</b>{/if}</button>
         {/each}
       </nav>
     {/if}
     {#key open}
-      <canvas class="ground" bind:this={under} style:left="{origin + 3 * from}px" style:bottom="{-view.under}px" style:width="{cols * 3}px" style:height="{ROWS * 3}px" aria-hidden="true"></canvas>
-      <canvas class="ground over" bind:this={over} style:left="{origin + 3 * from}px" style:bottom="{-view.under}px" style:width="{cols * 3}px" style:height="{ROWS * 3}px" aria-hidden="true"></canvas>
+      <canvas class="ground" bind:this={under} style:left="{stage.origin + 3 * stage.from}px" style:bottom="{-view.under}px" style:width="{stage.cols * 3}px" style:height="{ROWS * 3}px" aria-hidden="true"></canvas>
+      <canvas class="ground over" bind:this={over} style:left="{stage.origin + 3 * stage.from}px" style:bottom="{-view.under}px" style:width="{stage.cols * 3}px" style:height="{ROWS * 3}px" aria-hidden="true"></canvas>
     {/key}
 
     {#each GROUPS as one, i (one.id)}

@@ -23,6 +23,7 @@ TOKEN_URL = "https://accounts.spotify.com/api/token"
 # Spotify's docs say a port-less entry accepts any port, but in practice the login
 # was refused with "redirect_uri: Not matching configuration", so the port is fixed.
 REDIRECT_PORT = 43117
+DASHBOARD = "https://developer.spotify.com/dashboard"  # where everybody makes the access of their own
 REDIRECT_URI = f"http://127.0.0.1:{REDIRECT_PORT}/callback"
 SCOPES = "playlist-read-private playlist-read-collaborative user-library-read"  # the last one is for Liked Songs
 LOGIN_LASTS = 180 * 24 * 3600  # Spotify ends a login six months after it was made, however much it is used
@@ -32,6 +33,10 @@ _EXPIRY_MARGIN = 60  # refresh a little before the token really expires
 
 class SpotifyAuthError(Exception):
     """Login problem. The message is written for the user."""
+
+
+class Stopped(SpotifyAuthError):
+    """The user does not want to wait for this login any more."""
 
 
 def build_authorize_url(client_id: str, redirect_uri: str, state: str, verifier: str) -> str:
@@ -117,8 +122,8 @@ def _stored(token_response: dict, previous: dict | None = None) -> dict:
     }
 
 
-def login(client_id: str, open_browser=webbrowser.open) -> None:
-    """Run the browser login and store the tokens. Blocks until done or timed out."""
+def login(client_id: str, open_browser=webbrowser.open, stop=None) -> None:
+    """Run the browser login and store the tokens. Blocks until done, timed out, or stop (an Event) is set."""
     if not client_id:
         raise SpotifyAuthError("No Spotify client ID is set.")
     verifier = secrets.token_urlsafe(64)
@@ -140,6 +145,8 @@ def login(client_id: str, open_browser=webbrowser.open) -> None:
             print(f"Open this link in your browser to log in:\n{url}")
         deadline = time.monotonic() + _LOGIN_TIMEOUT
         while server.result is None and time.monotonic() < deadline:
+            if stop is not None and stop.is_set():
+                raise Stopped("The login was stopped.")
             server.handle_request()
     finally:
         server.server_close()
@@ -149,6 +156,8 @@ def login(client_id: str, open_browser=webbrowser.open) -> None:
         raise SpotifyAuthError("The login was not finished in time. Please try again.")
     if result.get("state") != state:
         raise SpotifyAuthError("The login answer did not match this login attempt. Please try again.")
+    if result.get("error") == "access_denied":
+        raise SpotifyAuthError("Spotify got a no instead of a yes. Try again, and click Agree on its page.")
     if "code" not in result:
         raise SpotifyAuthError(f"Spotify login was cancelled or refused ({result.get('error', 'unknown reason')}).")
 

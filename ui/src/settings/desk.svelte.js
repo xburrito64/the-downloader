@@ -68,7 +68,7 @@ export const GROUPS = [
   { id: "youtube", name: "YouTube", about: "How fast, and as whom", tone: "#ff8a75",
     rows: ["a:max_parallel_downloads", "a:easy_on_youtube", "youtube"] },
   { id: "app", name: "The app", about: "Updates, and how it feels", tone: "#ff7fb6",
-    rows: ["updates", "a:reduce_motion", "a:renew_engine", "engine", "checks"] },
+    rows: ["updates", "a:reduce_motion", "a:renew_engine", "engine", "checks", "welcome"] },
 ];
 
 const named = (id) => { const choice = CHOICES[id]; return choice.options.find(([value]) => value === choice.now())?.[1] ?? ""; };

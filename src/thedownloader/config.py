@@ -59,6 +59,9 @@ class Settings:
     # Turns the game-like motion in the window into plain instant changes
     reduce_motion: bool = False
 
+    # False only for somebody new: then the window starts with the welcome. A settings file from before it existed counts as welcomed.
+    welcomed: bool = True
+
     def output_path(self, provider: str) -> Path:
         sub = self.youtube_subdir if provider == "youtube" else self.spotify_subdir  # songs from lists live with Spotify's
         return Path(self.output_dir) / sub
@@ -70,7 +73,7 @@ def load(file: Path | None = None) -> Settings:
         # utf-8-sig also accepts files saved by Notepad or PowerShell, which add a hidden marker.
         raw = json.loads(file.read_text(encoding="utf-8-sig"))
     except FileNotFoundError:
-        return Settings()
+        return Settings(welcomed=False)
     except (json.JSONDecodeError, OSError) as exc:
         raise ConfigError(f"Could not read settings file {file}: {exc}") from exc
     if not isinstance(raw, dict):
