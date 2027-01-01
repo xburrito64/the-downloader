@@ -1985,3 +1985,4 @@ It was planned as 1.2. The owner made it 2.0, because it feels worth it: the lan
 - The version is now 2.0.0 (`pyproject.toml`, `ui/package.json` and both lock files), tagged `v2.0.0`, and published on GitHub as "THE Downloader 2.0". It is the first release with `THE-Downloader-Setup.exe` attached.
 - A release is made as a draft first and published once the setup file is there, so no copy ever finds a release without its file.
 - The app shows the bold headlines of the release text as "what is new", so they have to make sense alone.
+- **Tested** with the published file: 265 checks, a fresh install, Windows Defender finds nothing. After publishing, an older test copy found 2.0.0 on GitHub, fetched it, compared the checksum, installed it and opened again. So fetching an update from GitHub works for real now.
