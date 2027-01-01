@@ -18,13 +18,17 @@ A small Windows app that downloads music and videos from **YouTube** and songs f
 - **See whether every song is home**: each lantern says which of its songs are still in the download folder, and puts them away.
 - **Playlists get their own folder,** for example `Spotify\Jammies\`. A song that is in two playlists is copied into both, not downloaded twice.
 - **It knows your music folder.** Move songs wherever you keep your music, by hand or with **Put away**: choose that folder in Settings, and nothing in it is downloaded again.
-- **To the phone.** When Windows shows your Android phone in the Explorer, the app sends it the songs it does not have yet, without a cable. It never changes or deletes anything there.
+- **To the phone.** When Windows shows your Android phone in the Explorer, the app sends it the songs it does not have yet, without a cable. It never deletes anything there.
 - **Lyrics**, if you want them: a small `.lrc` file beside each song, which music players light up line by line. Off at first, because Spotify's rules for apps don't allow them together with its songs.
 - **Playlist covers** in their folders, if you want, so the Explorer shows them.
 - **Pick another match** when a Spotify song was matched to the wrong recording, and hear each one first, right in the app.
 - **Light on your PC:** about 140 MB of memory when idle and about 210 MB while downloading. It uses no processor time while waiting.
 
-![The Queue screen: two finished downloads with wooden "Got it" stamps, and small mushrooms on the forest floor](docs/queue.png)
+![The Playlists screen: a big tree at night with playlists as glowing lanterns, and fireflies for new songs](docs/playlists.png)
+
+![The Queue screen: finished downloads with wooden "Got it" stamps, and small mushrooms on the forest floor](docs/queue.png)
+
+![The Settings screen: a village of five mushroom houses, each for one group of settings](docs/settings.png)
 
 ## Before you use it
 
@@ -85,7 +89,7 @@ If something is missing, the app says so in **Settings**, under "What the app ne
 
 The welcome at the first start goes through this with you, step by step. Spotify asks for a Premium account.
 
-1. Go to the [Spotify Developer Dashboard](https://developer.spotify.com/dashboard), log in, and create an app. Pick **Web API**.
+1. Go to the [Spotify Developer Dashboard](https://developer.spotify.com/dashboard), log in, and create an app. If it asks for an API, tick **Web API**.
 2. Add this Redirect URI: `http://127.0.0.1:43117/callback`
 3. Copy the app's **Client ID** into THE Downloader's Settings, then press **Log in to Spotify**.
 
